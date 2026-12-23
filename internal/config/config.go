@@ -1,0 +1,214 @@
+package config
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// Leave a minute for the confirm response and coordinator bookkeeping.
+const ConfirmTimeout = 30 * time.Minute
+const MaxPrepare = ConfirmTimeout - time.Minute
+
+const DefaultPool = "compute"
+const filename = "broker.toml"
+
+type Admission struct {
+	Policy     string `toml:"policy" json:"policy"`
+	QueueLimit int    `toml:"queue-limit" json:"queue-limit"`
+}
+type Pool struct {
+	Capacity int `toml:"capacity" json:"capacity"`
+}
+type Workload struct {
+	Pool string `toml:"pool" json:"pool"`
+}
+type Timeouts struct {
+	Execution    string `toml:"execution" json:"execution"`
+	MaxExecution string `toml:"max-execution" json:"max-execution"`
+}
+type Artifacts struct {
+	Retention  string `toml:"retention" json:"retention"`
+	QuotaBytes int64  `toml:"quota-bytes" json:"quota-bytes"`
+}
+type Logs struct {
+	Retention string `toml:"retention" json:"retention"`
+}
+type Leases struct {
+	TTL     string `toml:"ttl" json:"ttl"`
+	Offer   string `toml:"offer" json:"offer"`
+	Prepare string `toml:"prepare" json:"prepare"`
+}
+type Provider struct {
+	Command string   `toml:"command"`
+	Args    []string `toml:"args,omitempty"`
+}
+type Profile struct {
+	Admission Admission           `toml:"admission" json:"admission"`
+	Pools     map[string]Pool     `toml:"pools" json:"pools"`
+	Workloads map[string]Workload `toml:"workloads" json:"workloads"`
+	Timeouts  Timeouts            `toml:"timeouts" json:"timeouts"`
+	Artifacts Artifacts           `toml:"artifacts" json:"artifacts"`
+	Logs      Logs                `toml:"logs" json:"logs"`
+	Leases    Leases              `toml:"leases" json:"leases"`
+	Providers map[string]Provider `toml:"providers,omitempty" json:"-"`
+	Version   string              `toml:"-" json:"version"`
+}
+
+func defaults() Profile {
+	return Profile{
+		Admission: Admission{Policy: "concurrency", QueueLimit: 64},
+		Timeouts:  Timeouts{MaxExecution: "60m"},
+		Artifacts: Artifacts{Retention: "24h", QuotaBytes: 10 << 30},
+		Logs:      Logs{Retention: "24h"},
+		Leases:    Leases{TTL: "10m", Offer: "30s", Prepare: "3m"},
+	}
+}
+
+func Load(dir string) error { _, err := Read(dir); return err }
+
+func readSource(dir string) ([]byte, string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, filename))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "default", nil
+	}
+	return data, fmt.Sprintf("%x", sha256.Sum256(data)), err
+}
+
+func Read(dir string) (Profile, error) {
+	data, version, err := readSource(dir)
+	c := defaults()
+	if err != nil {
+		return c, err
+	}
+	if version == "default" {
+		c.Pools = map[string]Pool{DefaultPool: {Capacity: 1}}
+		c.Workloads = map[string]Workload{"build": {Pool: DefaultPool}}
+	} else {
+		err = toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&c)
+		var missing *toml.StrictMissingError
+		if errors.As(err, &missing) {
+			return c, errors.New(missing.String())
+		}
+		if err != nil {
+			return c, err
+		}
+	}
+	if c.Timeouts.Execution == "" {
+		c.Timeouts.Execution = c.Timeouts.MaxExecution
+	}
+	c.Version = version
+	return c, c.Validate()
+}
+
+var name = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
+
+func (c Profile) Validate() error {
+	if c.Admission.Policy != "concurrency" {
+		return errors.New("admission.policy: expected concurrency")
+	}
+	if c.Admission.QueueLimit < 1 || c.Admission.QueueLimit > 256 {
+		return errors.New("admission.queue-limit: expected 1..256")
+	}
+	if len(c.Pools) == 0 || len(c.Pools) > 64 || len(c.Workloads) == 0 || len(c.Workloads) > 128 {
+		return errors.New("expected 1..64 pools and 1..128 workloads")
+	}
+	for k, p := range c.Pools {
+		if !name.MatchString(k) || p.Capacity < 1 || p.Capacity > 256 {
+			return fmt.Errorf("pools.%s.capacity: invalid pool name or capacity outside 1..256", k)
+		}
+	}
+	for k, w := range c.Workloads {
+		if !name.MatchString(k) || c.Pools[w.Pool].Capacity == 0 {
+			return fmt.Errorf("workloads.%s.pool: invalid class or unknown pool", k)
+		}
+	}
+	if len(c.Providers) > 32 {
+		return errors.New("too many providers")
+	}
+	for k, p := range c.Providers {
+		if !name.MatchString(k) || p.Command == "" {
+			return fmt.Errorf("providers.%s.command: invalid provider", k)
+		}
+	}
+	for field, value := range map[string]string{
+		"timeouts.execution": c.Timeouts.Execution, "timeouts.max-execution": c.Timeouts.MaxExecution,
+		"artifacts.retention": c.Artifacts.Retention, "logs.retention": c.Logs.Retention,
+		"leases.ttl": c.Leases.TTL, "leases.offer": c.Leases.Offer, "leases.prepare": c.Leases.Prepare,
+	} {
+		if Duration(value) < time.Millisecond {
+			return fmt.Errorf("%s: expected duration >= 1ms", field)
+		}
+	}
+	if Duration(c.Leases.Prepare) > MaxPrepare {
+		return fmt.Errorf("leases.prepare: maximum %s", MaxPrepare)
+	}
+	if _, err := c.Execution(""); err != nil {
+		return err
+	}
+	if c.Artifacts.QuotaBytes < 1 {
+		return errors.New("artifacts.quota-bytes: expected positive quota")
+	}
+	return nil
+}
+
+// Duration is for values already validated by Read or Validate.
+func Duration(s string) time.Duration { d, _ := time.ParseDuration(s); return d }
+
+func (c Profile) Execution(s string) (time.Duration, error) {
+	if s == "" {
+		s = c.Timeouts.Execution
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 || d > Duration(c.Timeouts.MaxExecution) {
+		return 0, fmt.Errorf("execution timeout must be positive and at most %s", c.Timeouts.MaxExecution)
+	}
+	return d, nil
+}
+
+var ErrStale = errors.New("configuration changed on disk; reload before applying")
+
+// Replace writes a complete, validated profile on the same volume. Only the
+// coordinator calls it, with a copy retaining all non-editable provider fields.
+func Replace(dir string, c Profile) (Profile, error) {
+	if err := c.Validate(); err != nil {
+		return c, err
+	}
+	b, err := toml.Marshal(c)
+	if err != nil {
+		return c, err
+	}
+	tmp, err := os.CreateTemp(dir, ".profile-*")
+	if err != nil {
+		return c, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(b); err == nil {
+		err = tmp.Sync()
+	}
+	if e := tmp.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return c, err
+	}
+	_, version, err := readSource(dir)
+	if err != nil {
+		return c, err
+	}
+	if version != c.Version {
+		return c, ErrStale
+	}
+	if err = os.Rename(tmp.Name(), filepath.Join(dir, filename)); err != nil {
+		return c, err
+	}
+	c.Version = fmt.Sprintf("%x", sha256.Sum256(b))
+	return c, nil
+}

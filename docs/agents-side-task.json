@@ -1,0 +1,713 @@
+{
+  "csv": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798031993086 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        3,
+        40860,
+        1798031989904,
+        1798032030771
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "starting",
+        "reason": null,
+        "timeout_ms": null
+      },
+      "command_execution",
+      "file_change",
+      "command_execution",
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_9",
+          "tests": 3
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798031977384,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798031977384,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 1
+        },
+        {
+          "ms": 1798031987108,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798031989929,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032000483,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032000667,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032000667,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": 0
+        },
+        {
+          "ms": 1798032007743,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032007890,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032007965,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032007965,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_9",
+          "exit": 0
+        },
+        {
+          "ms": 1798032012017,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032030796,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_11",
+          "exit": null
+        }
+      ]
+    },
+    "hook": {
+      "checked": 5,
+      "denied_at_ms": []
+    }
+  },
+  "slug": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798032113663 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        112927,
+        40147,
+        1798032111220,
+        1798032151374
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "command_execution",
+      "agent_message",
+      "file_change",
+      "command_execution",
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 45000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_10",
+          "tests": 3
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798031979050,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798031979050,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 0
+        },
+        {
+          "ms": 1798031994499,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798031998371,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032008952,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032009104,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032009104,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": 1
+        },
+        {
+          "ms": 1798032017421,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032017567,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032017639,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_10",
+          "exit": null
+        },
+        {
+          "ms": 1798032017639,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_10",
+          "exit": 0
+        },
+        {
+          "ms": 1798032021192,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032067816,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032071988,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_13",
+          "exit": null
+        },
+        {
+          "ms": 1798032118828,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_13",
+          "exit": null
+        },
+        {
+          "ms": 1798032121233,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_14",
+          "exit": null
+        },
+        {
+          "ms": 1798032151403,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_14",
+          "exit": null
+        }
+      ]
+    },
+    "hook": {
+      "checked": 6,
+      "denied_at_ms": []
+    }
+  },
+  "duration": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798032073499 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        77841,
+        40257,
+        1798032070953,
+        1798032111218
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "command_execution",
+      "file_change",
+      "command_execution",
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 45000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_9",
+          "tests": 3
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798031978848,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798031978848,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 0
+        },
+        {
+          "ms": 1798031989303,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798031993145,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032002821,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032002965,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032002965,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": 0
+        },
+        {
+          "ms": 1798032009567,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032009709,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032009731,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032009731,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_9",
+          "exit": 0
+        },
+        {
+          "ms": 1798032014200,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032061345,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032064370,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_12",
+          "exit": null
+        },
+        {
+          "ms": 1798032111137,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_12",
+          "exit": null
+        },
+        {
+          "ms": 1798032114876,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_14",
+          "exit": null
+        },
+        {
+          "ms": 1798032116742,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_14",
+          "exit": null
+        }
+      ]
+    },
+    "hook": {
+      "checked": 6,
+      "denied_at_ms": []
+    }
+  },
+  "mask": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798032033260 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        37882,
+        40168,
+        1798032030774,
+        1798032070951
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "file_change",
+      "command_execution",
+      "file_change",
+      "command_execution",
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_8",
+          "tests": 3
+        },
+        {
+          "id": "item_10",
+          "tests": 3
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798031978848,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798031978848,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 0
+        },
+        {
+          "ms": 1798031989929,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798031992938,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032005894,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032005916,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032009199,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032009209,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032009223,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032009314,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_8",
+          "exit": 0
+        },
+        {
+          "ms": 1798032013547,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032013784,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_10",
+          "exit": null
+        },
+        {
+          "ms": 1798032013784,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_10",
+          "exit": 0
+        },
+        {
+          "ms": 1798032017848,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_12",
+          "exit": null
+        },
+        {
+          "ms": 1798032065412,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_12",
+          "exit": null
+        },
+        {
+          "ms": 1798032067816,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_13",
+          "exit": null
+        },
+        {
+          "ms": 1798032071051,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_13",
+          "exit": null
+        }
+      ]
+    },
+    "hook": {
+      "checked": 6,
+      "denied_at_ms": []
+    }
+  }
+}

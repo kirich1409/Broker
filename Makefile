@@ -1,0 +1,25 @@
+.PHONY: build demo test verify agent-test agents-live agents-live-rule
+
+build:
+	go build -trimpath -ldflags="-s -w" -o broker ./cmd/broker
+
+demo: build
+	python3 scripts/demo.py
+
+agent-test: build
+	python3 scripts/agent_smoke.py
+
+agents-live: build
+	python3 scripts/agents_live.py
+
+agents-live-rule: build
+	python3 scripts/agents_live.py --with-rule
+
+test:
+	go test -race -count=1 ./...
+
+verify: build test
+	go vet ./...
+	go mod verify
+	python3 examples/codex-hooks/test_guard.py
+	python3 scripts/demo.py --check

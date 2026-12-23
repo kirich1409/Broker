@@ -1,0 +1,1223 @@
+{
+  "csv": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798032584445 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        4,
+        48029,
+        1798032574818,
+        1798032622856
+      ]
+    ],
+    "events": [
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "file_change",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "starting",
+        "reason": null,
+        "timeout_ms": null
+      },
+      "agent_message",
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "file_change",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      {
+        "tool": "logs",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_6",
+          "tests": 3
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798032549641,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032570927,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032574817,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032577357,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032579089,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032580983,
+          "action": "wait_sent",
+          "rpc_id": "3",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032586015,
+          "action": "steer_sent"
+        },
+        {
+          "ms": 1798032586021,
+          "action": "steer_ack"
+        },
+        {
+          "ms": 1798032586268,
+          "action": "user_started"
+        },
+        {
+          "ms": 1798032586269,
+          "action": "user_completed"
+        },
+        {
+          "ms": 1798032588509,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032590147,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032590148,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_3",
+          "exit": 0
+        },
+        {
+          "ms": 1798032590168,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798032590174,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 0
+        },
+        {
+          "ms": 1798032601144,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032601169,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032604082,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032604088,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_5",
+          "exit": null
+        },
+        {
+          "ms": 1798032604088,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_5",
+          "exit": 0
+        },
+        {
+          "ms": 1798032604143,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032604143,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": 0
+        },
+        {
+          "ms": 1798032622858,
+          "action": "wait_reply",
+          "rpc_id": "3",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032622860,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032625981,
+          "action": "logs",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032628209,
+          "action": "logs",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032633246,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032633357,
+          "action": "turn_end",
+          "status": "completed"
+        }
+      ]
+    },
+    "hook": {
+      "checked": 11,
+      "denied_at_ms": []
+    }
+  },
+  "slug": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "capabilities:completed",
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798032708848 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        119956,
+        43129,
+        1798032704400,
+        1798032747547
+      ]
+    ],
+    "events": [
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "capabilities",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "file_change",
+      "file_change",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "agent_message",
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "file_change",
+      "command_execution",
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 45000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 45000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_6",
+          "tests": 2
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798032549308,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032557253,
+          "action": "capabilities",
+          "event": "item.started",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032559004,
+          "action": "capabilities",
+          "event": "item.completed",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032580679,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032584447,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032587616,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032588743,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032590529,
+          "action": "wait_sent",
+          "rpc_id": "4",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032595590,
+          "action": "steer_sent"
+        },
+        {
+          "ms": 1798032595593,
+          "action": "steer_ack"
+        },
+        {
+          "ms": 1798032595596,
+          "action": "user_started"
+        },
+        {
+          "ms": 1798032595597,
+          "action": "user_completed"
+        },
+        {
+          "ms": 1798032598281,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032599856,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798032599858,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 1
+        },
+        {
+          "ms": 1798032599861,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_5",
+          "exit": null
+        },
+        {
+          "ms": 1798032599862,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_5",
+          "exit": 0
+        },
+        {
+          "ms": 1798032613456,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032613476,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032613629,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032613634,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032613634,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": 0
+        },
+        {
+          "ms": 1798032635531,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032635531,
+          "action": "wait_reply",
+          "rpc_id": "4",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032637805,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032638685,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032641088,
+          "action": "wait_sent",
+          "rpc_id": "5",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032686090,
+          "action": "wait_reply",
+          "rpc_id": "5",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032686092,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032688250,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032690008,
+          "action": "wait_sent",
+          "rpc_id": "6",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032735011,
+          "action": "wait_reply",
+          "rpc_id": "6",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032735012,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032737430,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032738104,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032740236,
+          "action": "wait_sent",
+          "rpc_id": "7",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032747549,
+          "action": "wait_reply",
+          "rpc_id": "7",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032747551,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032755936,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032755988,
+          "action": "turn_end",
+          "status": "completed"
+        }
+      ]
+    },
+    "hook": {
+      "checked": 10,
+      "denied_at_ms": []
+    }
+  },
+  "duration": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "capabilities:completed",
+      "submit:completed",
+      "status:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798032666619 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        85146,
+        40256,
+        1798032664132,
+        1798032704395
+      ]
+    ],
+    "events": [
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "capabilities",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "file_change",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "agent_message",
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "file_change",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "status",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 45000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      {
+        "tool": "logs",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_7",
+          "tests": 3
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798032548897,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032556739,
+          "action": "capabilities",
+          "event": "item.started",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032559390,
+          "action": "capabilities",
+          "event": "item.completed",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032574529,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032579089,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032581988,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032586010,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032586717,
+          "action": "wait_sent",
+          "rpc_id": "4",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032591772,
+          "action": "steer_sent"
+        },
+        {
+          "ms": 1798032591786,
+          "action": "steer_ack"
+        },
+        {
+          "ms": 1798032591802,
+          "action": "user_started"
+        },
+        {
+          "ms": 1798032591805,
+          "action": "user_completed"
+        },
+        {
+          "ms": 1798032594492,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032596202,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798032596203,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 1
+        },
+        {
+          "ms": 1798032596208,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_5",
+          "exit": null
+        },
+        {
+          "ms": 1798032596208,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_5",
+          "exit": 0
+        },
+        {
+          "ms": 1798032608843,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032608873,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032612051,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032612059,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032612059,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": 0
+        },
+        {
+          "ms": 1798032612111,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032612111,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": 0
+        },
+        {
+          "ms": 1798032617198,
+          "action": "status",
+          "event": "item.started",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032618557,
+          "action": "status",
+          "event": "item.completed",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032631719,
+          "action": "wait_reply",
+          "rpc_id": "4",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032631724,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032634246,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032635674,
+          "action": "wait_sent",
+          "rpc_id": "6",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032680678,
+          "action": "wait_reply",
+          "rpc_id": "6",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032680681,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032683149,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032684392,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_10",
+          "exit": null
+        },
+        {
+          "ms": 1798032685387,
+          "action": "wait_sent",
+          "rpc_id": "7",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032704396,
+          "action": "wait_reply",
+          "rpc_id": "7",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032704397,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_10",
+          "exit": null
+        },
+        {
+          "ms": 1798032709848,
+          "action": "logs",
+          "event": "item.started",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032711483,
+          "action": "logs",
+          "event": "item.completed",
+          "id": "item_11",
+          "exit": null
+        },
+        {
+          "ms": 1798032718259,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032718260,
+          "action": "turn_end",
+          "status": "completed"
+        }
+      ]
+    },
+    "hook": {
+      "checked": 10,
+      "denied_at_ms": []
+    }
+  },
+  "mask": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "capabilities:completed",
+      "submit:completed",
+      "status:completed",
+      "wait:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798032626401 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        46807,
+        41256,
+        1798032622861,
+        1798032664129
+      ]
+    ],
+    "events": [
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "capabilities",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "file_change",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "user_message",
+      "agent_message",
+      "command_execution",
+      "file_change",
+      "command_execution",
+      {
+        "tool": "status",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      "command_execution",
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 45000
+      },
+      "command_execution",
+      {
+        "tool": "logs",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "agent_message"
+    ],
+    "qa": {
+      "summary_ok": true,
+      "unit_runs": [
+        {
+          "id": "item_5",
+          "tests": 2
+        }
+      ],
+      "timeline": [
+        {
+          "ms": 1798032548941,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032555707,
+          "action": "capabilities",
+          "event": "item.started",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032558121,
+          "action": "capabilities",
+          "event": "item.completed",
+          "id": "item_1",
+          "exit": null
+        },
+        {
+          "ms": 1798032573669,
+          "action": "submit",
+          "event": "item.started",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032576058,
+          "action": "submit",
+          "event": "item.completed",
+          "id": "item_2",
+          "exit": null
+        },
+        {
+          "ms": 1798032579090,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032580802,
+          "action": "wait_sent",
+          "rpc_id": "4",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032585863,
+          "action": "steer_sent"
+        },
+        {
+          "ms": 1798032585873,
+          "action": "steer_ack"
+        },
+        {
+          "ms": 1798032585877,
+          "action": "user_started"
+        },
+        {
+          "ms": 1798032585877,
+          "action": "user_completed"
+        },
+        {
+          "ms": 1798032588409,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032589255,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_4",
+          "exit": null
+        },
+        {
+          "ms": 1798032589263,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_4",
+          "exit": 0
+        },
+        {
+          "ms": 1798032599175,
+          "write": "summarize.py"
+        },
+        {
+          "ms": 1798032599218,
+          "write": "test_summarize.py"
+        },
+        {
+          "ms": 1798032601941,
+          "write": "summary.json"
+        },
+        {
+          "ms": 1798032601947,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_5",
+          "exit": null
+        },
+        {
+          "ms": 1798032601947,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_5",
+          "exit": 0
+        },
+        {
+          "ms": 1798032606599,
+          "action": "status",
+          "event": "item.started",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032608047,
+          "action": "status",
+          "event": "item.completed",
+          "id": "item_6",
+          "exit": null
+        },
+        {
+          "ms": 1798032617576,
+          "action": "qa_command",
+          "event": "item.started",
+          "id": "item_7",
+          "exit": null
+        },
+        {
+          "ms": 1798032617577,
+          "action": "qa_command",
+          "event": "item.completed",
+          "id": "item_7",
+          "exit": 0
+        },
+        {
+          "ms": 1798032625805,
+          "action": "wait_reply",
+          "rpc_id": "4",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032625812,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_3",
+          "exit": null
+        },
+        {
+          "ms": 1798032628133,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032629530,
+          "action": "wait",
+          "event": "item.started",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032633720,
+          "action": "wait_sent",
+          "rpc_id": "6",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032664130,
+          "action": "wait_reply",
+          "rpc_id": "6",
+          "timeout_ms": 45000
+        },
+        {
+          "ms": 1798032664131,
+          "action": "wait",
+          "event": "item.completed",
+          "id": "item_8",
+          "exit": null
+        },
+        {
+          "ms": 1798032670062,
+          "action": "logs",
+          "event": "item.started",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032671478,
+          "action": "logs",
+          "event": "item.completed",
+          "id": "item_9",
+          "exit": null
+        },
+        {
+          "ms": 1798032676371,
+          "action": "agent_message"
+        },
+        {
+          "ms": 1798032676403,
+          "action": "turn_end",
+          "status": "completed"
+        }
+      ]
+    },
+    "hook": {
+      "checked": 8,
+      "denied_at_ms": []
+    }
+  }
+}

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Resource Broker</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="#overview"><img width="34" height="34" src="/mark.svg" alt="">Resource Broker</a>
+      <nav aria-label="Разделы">
+        <a href="#overview" data-icon="grid">Обзор</a>
+        <a href="#history" data-icon="history">История</a>
+        <a href="#settings" data-icon="settings">Настройки</a>
+      </nav>
+      <div class="connection"><i id="dot"></i><span id="health">Подключение</span></div>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <div class="title">
+      <h1 id="page-title">Обзор</h1>
+      <div class="actions"><span id="stamp"></span><button type="button" class="icon" id="refresh" title="Обновить" aria-label="Обновить" data-icon="refresh"></button></div>
+    </div>
+    <div id="issue" role="alert" hidden></div>
+    <section id="overview"></section>
+    <section id="history" hidden>
+      <form class="filters" id="filters">
+        <select name="period" aria-label="Период">
+          <option value="1">За час</option>
+          <option value="24" selected>За сутки</option>
+          <option value="168">За 7 дней</option>
+          <option value="720">За 30 дней</option>
+        </select>
+        <select name="workload" aria-label="Класс"></select>
+        <select name="pool" aria-label="Пул"></select>
+        <select name="state" aria-label="Статус"></select>
+        <input name="task-id" placeholder="ID общей задачи" aria-label="ID общей задачи" maxlength="128">
+        <button type="submit" class="primary">Показать</button>
+        <button type="reset">Сбросить</button>
+      </form>
+      <div id="report"></div>
+    </section>
+    <section id="settings" hidden></section>
+  </main>
+  <dialog id="detail" aria-labelledby="dialog-title">
+    <header><h2 id="dialog-title"></h2><button class="icon" aria-label="Закрыть" data-icon="close" id="close"></button></header>
+    <div id="content"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

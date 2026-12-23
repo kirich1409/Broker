@@ -1,0 +1,102 @@
+{
+  "csv": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798019386856 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        2,
+        3139,
+        1798019384354,
+        1798019387501
+      ]
+    ]
+  },
+  "slug": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798019385493 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        6,
+        3629,
+        1798019382551,
+        1798019386187
+      ]
+    ]
+  },
+  "duration": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798019388673 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        1193,
+        3152,
+        1798019386189,
+        1798019389349
+      ]
+    ]
+  },
+  "mask": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798019389982 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        1670,
+        3108,
+        1798019387503,
+        1798019390617
+      ]
+    ]
+  }
+}

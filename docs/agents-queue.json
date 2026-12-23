@@ -1,0 +1,480 @@
+{
+  "csv": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798031024666 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        121996,
+        40719,
+        1798031021641,
+        1798031062367
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      "command_execution",
+      {
+        "tool": "logs",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "hook": {
+      "checked": 6,
+      "denied_at_ms": []
+    }
+  },
+  "slug": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798030901659 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        7,
+        43129,
+        1798030896342,
+        1798030939483
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "starting",
+        "reason": null,
+        "timeout_ms": null
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      "command_execution",
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      "agent_message"
+    ],
+    "hook": {
+      "checked": 4,
+      "denied_at_ms": []
+    }
+  },
+  "duration": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798030942179 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        41032,
+        40577,
+        1798030939486,
+        1798030980072
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "hook": {
+      "checked": 4,
+      "denied_at_ms": []
+    }
+  },
+  "mask": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798030983695 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        81219,
+        41556,
+        1798030980075,
+        1798031021638
+      ]
+    ],
+    "events": [
+      "error",
+      "error",
+      "agent_message",
+      "command_execution",
+      "command_execution",
+      "command_execution",
+      {
+        "tool": "submit",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": null
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "queued",
+        "reason": "pool_full",
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "wait",
+        "state": "running",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      "agent_message",
+      {
+        "tool": "wait",
+        "state": "succeeded",
+        "reason": null,
+        "timeout_ms": 8000
+      },
+      {
+        "tool": "logs",
+        "state": null,
+        "reason": null,
+        "timeout_ms": null
+      },
+      "command_execution",
+      "agent_message"
+    ],
+    "hook": {
+      "checked": 4,
+      "denied_at_ms": []
+    }
+  }
+}

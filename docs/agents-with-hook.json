@@ -1,0 +1,124 @@
+{
+  "csv": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798020281273 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        3,
+        3093,
+        1798020278748,
+        1798020281848
+      ]
+    ],
+    "hook": {
+      "checked": 7,
+      "denied_at_ms": [
+        1798020256179
+      ]
+    }
+  },
+  "slug": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798020271523 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        5,
+        4033,
+        1798020268346,
+        1798020272386
+      ]
+    ],
+    "hook": {
+      "checked": 5,
+      "denied_at_ms": []
+    }
+  },
+  "duration": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed"
+    ],
+    "gradle": [
+      "1798020274212 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        26,
+        3112,
+        1798020271716,
+        1798020274834
+      ]
+    ],
+    "hook": {
+      "checked": 5,
+      "denied_at_ms": []
+    }
+  },
+  "mask": {
+    "exit": 0,
+    "jar_tests": true,
+    "tests_edited": true,
+    "skill_command": true,
+    "wrapper_starts": [
+      "managed"
+    ],
+    "calls": [
+      "submit:completed",
+      "wait:completed",
+      "logs:completed"
+    ],
+    "gradle": [
+      "1798020280270 managed [build]"
+    ],
+    "jobs": [
+      [
+        "succeeded",
+        5,
+        3160,
+        1798020277761,
+        1798020280928
+      ]
+    ],
+    "hook": {
+      "checked": 7,
+      "denied_at_ms": [
+        1798020254442
+      ]
+    }
+  }
+}

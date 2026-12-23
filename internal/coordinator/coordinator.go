@@ -1,0 +1,579 @@
+package coordinator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"sort"
+	"sync"
+	"time"
+
+	"resourcebroker/internal/artifacts"
+	"resourcebroker/internal/config"
+	"resourcebroker/internal/disk"
+	"resourcebroker/internal/executor"
+	"resourcebroker/internal/job"
+	"resourcebroker/internal/leases"
+	"resourcebroker/internal/scheduler"
+	"resourcebroker/internal/store"
+)
+
+type pending struct {
+	unpin                    func()
+	id, reason               string
+	request                  job.SubmitRequest
+	workspace                job.Workspace
+	claim                    scheduler.Claim
+	timeout, retention, logs time.Duration
+}
+
+type cleanup struct {
+	group int
+	unpin func()
+}
+
+type Coordinator struct {
+	cleanup     map[string]cleanup
+	retry       chan struct{}
+	queueBytes  int
+	revision    int64
+	started     time.Time
+	configIssue string
+	Leases      *leases.Manager
+	dir         string
+	db          *store.Store
+	vault       *artifacts.Vault
+	work        sync.WaitGroup
+	// Only the coordinator admits, cancels and releases jobs. External
+	// processes, waiters and file copies run outside this critical section.
+	mu      sync.Mutex
+	profile config.Profile
+	queue   []*pending
+	active  map[string]context.CancelFunc
+	changed chan struct{}
+	stopped chan struct{}
+	closing bool
+	waiters chan struct{}
+}
+
+func Open(dir string) (*Coordinator, error) {
+	cfg, err := config.Read(dir)
+	if err != nil {
+		return nil, err
+	}
+	db, err := store.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	c := &Coordinator{dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
+	if err = c.recover(); err == nil {
+		c.vault, err = artifacts.Open(dir, db, cfg.Artifacts.QuotaBytes)
+	}
+	if err == nil {
+		c.Leases, err = leases.Open(dir, cfg, db)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	c.work.Add(1)
+	go c.maintenance()
+	return c, nil
+}
+
+func (c *Coordinator) recover() error {
+	tasks, err := c.db.Unreleased()
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		reason := "broker_restart"
+		if err = c.db.Finish(t.ID, job.Interrupted, job.Outcome{Reason: &reason}, nil, config.Duration(c.profile.Logs.Retention)); err != nil {
+			return err
+		}
+		if err = executor.Recover(t.Process); err != nil {
+			c.awaitCleanup(t.ID, t.Process.PGID, nil, err)
+			continue
+		}
+		if err = c.db.Release(t.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Coordinator) maintenance() {
+	defer c.work.Done()
+	timer := time.NewTicker(time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-c.stopped:
+			return
+		case <-c.retry:
+			select {
+			case <-c.stopped:
+				return
+			case <-time.After(time.Second):
+			}
+			c.retryCleanup()
+		case <-c.Leases.Events():
+			c.mu.Lock()
+			if err := c.scheduleLocked(); err != nil {
+				log.Printf("lease change: %v", err)
+			}
+			c.mu.Unlock()
+		case <-timer.C:
+			c.reload()
+			if err := c.vault.Collect(); err != nil {
+				log.Printf("retention: %v", err)
+			}
+		}
+	}
+}
+
+func (c *Coordinator) notifyLocked() { c.revision++; close(c.changed); c.changed = make(chan struct{}) }
+
+// Stop prevents admission even while a long-lived API handler drains.
+func (c *Coordinator) Stop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
+		return
+	}
+	c.closing = true
+	close(c.stopped)
+	c.Leases.Stop()
+	for _, cancel := range c.active {
+		cancel()
+	}
+	c.notifyLocked()
+}
+
+func (c *Coordinator) Close() error {
+	c.Stop()
+	c.work.Wait()
+	c.Leases.Close()
+	return c.db.Close()
+}
+
+func (c *Coordinator) Submit(req job.SubmitRequest) (job.Receipt, error) {
+	digest, err := req.Normalize()
+	if err != nil {
+		return job.Receipt{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r, err := c.db.Replay(req.RequestID, digest)
+	if err != nil || r.Replayed {
+		return r, err
+	}
+	if c.closing {
+		return r, job.ErrBusy
+	}
+	w, ok := c.profile.Workloads[req.Workload]
+	if !ok {
+		return r, fmt.Errorf("%w: unknown workload", job.ErrInvalid)
+	}
+	timeout, err := c.profile.Execution(req.Timeout)
+	if err != nil {
+		return r, fmt.Errorf("%w: %v", job.ErrInvalid, err)
+	}
+	if req.LeaseID != "" {
+		if _, err = c.Leases.Access(req.LeaseID); err != nil {
+			return r, err
+		}
+	}
+	if len(c.queue) >= c.profile.Admission.QueueLimit || c.queueBytes+req.Footprint() > 4<<20 {
+		return r, job.ErrQueueFull
+	}
+	if err := disk.Check(c.dir, 0); err != nil {
+		return r, err
+	}
+	resolved, ids, err := req.Resolve()
+	if err != nil {
+		return r, err
+	}
+	claim := scheduler.Claim{Pool: w.Pool}
+	if req.Workload == "build" {
+		claim.Root = ids.Root
+	}
+	r, err = c.db.Enqueue(resolved, digest, claim, timeout)
+	if err != nil {
+		return r, err
+	}
+	p := &pending{id: r.ID, request: req, workspace: ids, claim: claim, timeout: timeout, retention: config.Duration(c.profile.Artifacts.Retention), logs: config.Duration(c.profile.Logs.Retention)}
+	c.queue = append(c.queue, p)
+	c.queueBytes += req.Footprint()
+	if err = c.scheduleLocked(); err != nil {
+		return r, err
+	}
+	return c.receipt(r.ID)
+}
+
+func (c *Coordinator) receipt(id string) (job.Receipt, error) {
+	j, err := c.db.Status(id)
+	r := job.Receipt{ID: id, State: j.State}
+	if j.Reason != nil {
+		r.Reason = *j.Reason
+	}
+	return r, err
+}
+
+func (c *Coordinator) finishQueued(p *pending, state job.State, reason string) error {
+	return c.db.Finish(p.id, state, job.Outcome{Reason: &reason}, nil, p.logs)
+}
+
+func (c *Coordinator) scheduleLocked() error {
+	c.notifyLocked()
+	if c.closing || len(c.queue) == 0 {
+		return nil
+	}
+	usage, err := c.db.Usage()
+	if err != nil {
+		return err
+	}
+	for i := 0; i < len(c.queue); {
+		p := c.queue[i]
+		if p.request.LeaseID != "" {
+			if _, err := c.Leases.Access(p.request.LeaseID); err != nil {
+				if err := c.finishQueued(p, job.Failed, "lease_inactive"); err != nil {
+					return err
+				}
+				c.remove(i)
+				continue
+			}
+		}
+		limit := c.profile.Pools[p.claim.Pool].Capacity
+		reason := usage.Blocked(p.claim, limit)
+		if reason != "" {
+			if reason != p.reason {
+				if err := c.db.Waiting(p.id, reason); err != nil {
+					return err
+				}
+				p.reason = reason
+			}
+			i++
+			continue
+		}
+		req, ids, err := p.request.Resolve()
+		if err != nil || ids != p.workspace {
+			if err := c.finishQueued(p, job.Failed, "workspace_changed"); err != nil {
+				return err
+			}
+		} else {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			if req.LeaseID != "" {
+				targets, unpin, e := c.Leases.Pin(req.LeaseID, p.id, cancel)
+				if e != nil {
+					cancel(e)
+				}
+				if errors.Is(e, job.ErrLease) {
+					if e = c.finishQueued(p, job.Failed, "lease_inactive"); e != nil {
+						return e
+					}
+					c.remove(i)
+					continue
+				}
+				if e != nil {
+					return e
+				}
+				p.unpin = unpin
+				req.LeaseID = ""
+				data, _ := json.Marshal(targets)
+				if req.Env == nil {
+					req.Env = map[string]string{}
+				}
+				req.Env["BROKER_TARGETS"] = string(data)
+			}
+			if err = c.db.Reserve(p.id, limit); err != nil {
+				cancel(err)
+				if p.unpin != nil {
+					p.unpin()
+					p.unpin = nil
+				}
+				return err
+			}
+			usage.Hold(p.claim)
+			c.active[p.id] = func() { cancel(context.Canceled) }
+			c.work.Add(1)
+			go c.run(ctx, p, req)
+		}
+		c.remove(i)
+	}
+	return nil
+}
+
+func (c *Coordinator) remove(i int) {
+	c.queueBytes -= c.queue[i].request.Footprint()
+	copy(c.queue[i:], c.queue[i+1:])
+	c.queue[len(c.queue)-1] = nil
+	c.queue = c.queue[:len(c.queue)-1]
+}
+
+func (c *Coordinator) run(ctx context.Context, p *pending, req job.SubmitRequest) {
+	defer c.work.Done()
+	var group int
+	result := executor.RunContext(ctx, p.timeout, c.dir, p.id, req, func(identity job.ProcessIdentity) error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		group = identity.PGID
+		err := c.db.Start(p.id, identity)
+		c.notifyLocked()
+		return err
+	})
+	if result.State == job.Succeeded && result.CleanupErr != nil {
+		reason := "process_cleanup_pending"
+		result.State = job.Failed
+		result.Outcome.Reason = &reason
+	}
+	var bundle *artifacts.Bundle
+	if result.State == job.Succeeded && len(req.Artifacts) > 0 {
+		err := c.db.Publishing(p.id)
+		if err == nil {
+			_, ids, e := req.Resolve()
+			if e != nil || ids != p.workspace {
+				err = artifacts.ErrChanged
+			} else {
+				bundle, err = c.vault.Stage(ctx, p.id, req, p.retention)
+			}
+		}
+		if err != nil {
+			reason := artifacts.Reason(err)
+			result.State = job.Failed
+			result.Outcome.Reason = &reason
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ctx.Err() != nil && result.State != job.TimedOut {
+		reason := "cancelled"
+		result.State = job.Cancelled
+		if errors.Is(context.Cause(ctx), job.ErrLease) {
+			reason = "lease_lost"
+			result.State = job.Failed
+		} else if c.closing {
+			reason = "broker_shutdown"
+			result.State = job.Interrupted
+		}
+		result.Outcome.Reason = &reason
+	}
+	c.active[p.id]()
+	delete(c.active, p.id)
+	defer c.notifyLocked()
+	if !c.persistLocked(p.id, "record outcome", func(retry bool) error {
+		if retry && bundle != nil && result.State == job.Succeeded {
+			// A commit error can be ambiguous. Never discard an already
+			// published bundle, even if its retention period has elapsed.
+			j, err := c.db.Status(p.id)
+			if err != nil {
+				return err
+			}
+			if j.Finished == nil {
+				if err := bundle.CheckPending(); err != nil {
+					reason := artifacts.Reason(err)
+					result.State = job.Failed
+					result.Outcome.Reason = &reason
+				}
+			}
+		}
+		return c.vault.Finish(p.id, result.State, result.Outcome, bundle, p.logs)
+	}) {
+		return
+	}
+	if result.CleanupErr != nil {
+		c.awaitCleanup(p.id, group, p.unpin, result.CleanupErr)
+		return
+	}
+	if !c.persistLocked(p.id, "release", func(bool) error { return c.db.Release(p.id) }) {
+		return
+	}
+	if p.unpin != nil {
+		p.unpin()
+	}
+	if err := c.scheduleLocked(); err != nil {
+		log.Printf("admission: %v", err)
+	}
+}
+
+// persistLocked retries only the idempotent write. Keep the reservation and
+// lease pin while sleeping, but let status, cancellation and shutdown proceed.
+// On shutdown the existing recovery path owns any outstanding reservation.
+func (c *Coordinator) persistLocked(id, operation string, write func(bool) error) bool {
+	retry := false
+	for delay := 250 * time.Millisecond; ; delay = min(5*time.Second, delay*2) {
+		err := write(retry)
+		if err == nil {
+			return true
+		}
+		if !retry {
+			retry = true
+			log.Printf("%s %s: %v", operation, id, err)
+		}
+		c.notifyLocked()
+		c.mu.Unlock()
+		select {
+		case <-c.stopped:
+		case <-time.After(delay):
+		}
+		c.mu.Lock()
+		if c.closing {
+			return false
+		}
+	}
+}
+
+func (c *Coordinator) Cancel(id string) (job.Job, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cancel, ok := c.active[id]; ok {
+		cancel()
+	} else {
+		for i, p := range c.queue {
+			if p.id == id {
+				if err := c.finishQueued(p, job.Cancelled, "cancelled"); err != nil {
+					return job.Job{}, err
+				}
+				c.remove(i)
+				if err := c.scheduleLocked(); err != nil {
+					return job.Job{}, err
+				}
+				break
+			}
+		}
+	}
+	return c.Status(id)
+}
+
+func (c *Coordinator) Status(id string) (job.Job, error) {
+	if id == "" {
+		return job.Job{}, job.ErrInvalid
+	}
+	return c.db.Status(id)
+}
+
+// Wait never owns the job. A bounded wait ends on a terminal result or
+// returns the current snapshot when the caller's deadline expires.
+func (c *Coordinator) Wait(ctx context.Context, id string, d time.Duration) (job.Job, error) {
+	if d <= 0 || d > 8*time.Second {
+		return job.Job{}, job.ErrInvalid
+	}
+	select {
+	case c.waiters <- struct{}{}:
+		defer func() { <-c.waiters }()
+	default:
+		return job.Job{}, job.ErrBusy
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	for {
+		c.mu.Lock()
+		changed := c.changed
+		c.mu.Unlock()
+		j, err := c.Status(id)
+		if err != nil || j.Finished != nil {
+			return j, err
+		}
+		select {
+		case <-changed:
+		case <-timer.C:
+			return c.Status(id)
+		case <-ctx.Done():
+			return j, ctx.Err()
+		case <-c.stopped:
+			return j, job.ErrBusy
+		}
+	}
+}
+
+func (c *Coordinator) Logs(id, stream string, offset int64, limit int) (job.LogChunk, error) {
+	j, err := c.Status(id)
+	if err != nil {
+		return job.LogChunk{}, err
+	}
+	if j.LogExpiresAt != nil && *j.LogExpiresAt <= time.Now().UnixMilli() {
+		return job.LogChunk{}, job.ErrNotFound
+	}
+	return executor.Read(c.dir, j, stream, offset, limit)
+}
+
+func (c *Coordinator) Fetch(ctx context.Context, id, dest string) (job.Artifact, error) {
+	return c.vault.Fetch(ctx, id, dest)
+}
+
+func (c *Coordinator) Capabilities() (any, error) {
+	s := c.Leases.Snapshot(true)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	usage, err := c.db.Usage()
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(c.profile.Workloads))
+	for name := range c.profile.Workloads {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	classes := []map[string]any{}
+	for _, name := range names {
+		pool := c.profile.Workloads[name].Pool
+		classes = append(classes, map[string]any{"workload": name, "available": usage.Pools[pool] < c.profile.Pools[pool].Capacity})
+	}
+	return map[string]any{"workloads": classes, "max-execution": c.profile.Timeouts.MaxExecution, "resources": s.Resources}, nil
+}
+
+func (c *Coordinator) WaitLease(ctx context.Context, id string, d time.Duration) (leases.Status, error) {
+	select {
+	case c.waiters <- struct{}{}:
+		defer func() { <-c.waiters }()
+	default:
+		return leases.Status{}, job.ErrBusy
+	}
+	return c.Leases.Wait(ctx, id, d)
+}
+
+// A foreground process can exit before the last member of its group.
+// After losing a verifiable leader we only observe the group, never signal it.
+func (c *Coordinator) awaitCleanup(id string, group int, unpin func(), err error) {
+	log.Printf("cleanup pending for %s: %v", id, err)
+	c.cleanup[id] = cleanup{group: group, unpin: unpin}
+	select {
+	case c.retry <- struct{}{}:
+	default:
+	}
+}
+func (c *Coordinator) retryCleanup() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	changed := false
+	for id, info := range c.cleanup {
+		if !executor.GroupGone(info.group) {
+			continue
+		}
+		if err := c.db.Release(id); err != nil {
+			continue
+		}
+		if info.unpin != nil {
+			info.unpin()
+		}
+		delete(c.cleanup, id)
+		changed = true
+	}
+	if changed {
+		c.Leases.RecheckCleanup()
+		if err := c.scheduleLocked(); err != nil {
+			log.Printf("admission after cleanup: %v", err)
+		}
+	}
+	if len(c.cleanup) > 0 {
+		select {
+		case c.retry <- struct{}{}:
+		default:
+		}
+	}
+}

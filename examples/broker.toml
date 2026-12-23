@@ -1,0 +1,38 @@
+[admission]
+policy = "concurrency"
+queue-limit = 64
+
+[pools.compute]
+capacity = 2
+
+[workloads.build]
+pool = "compute"
+
+[workloads.video]
+pool = "compute"
+
+[timeouts]
+execution = "30m"
+max-execution = "60m"
+
+[logs]
+retention = "24h"
+
+[artifacts]
+retention = "24h"
+quota-bytes = 10737418240
+
+[leases]
+ttl = "10m"
+offer = "30s"
+prepare = "3m"
+
+# Paths below are relative to the directory where you run "broker serve".
+# Use absolute paths when starting from another project.
+[providers.phone]
+command = "python3"
+args = ["examples/providers/phone.py"]
+
+[providers.camera]
+command = "node"
+args = ["examples/providers/camera.mjs"]

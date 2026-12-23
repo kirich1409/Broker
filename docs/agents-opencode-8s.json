@@ -1,0 +1,2382 @@
+{
+  "csv": {
+    "events": [
+      {
+        "ms": 1798036113710,
+        "action": "first_prompt"
+      },
+      {
+        "ms": 1798036146893,
+        "action": "steer_sent"
+      },
+      {
+        "ms": 1798036146922,
+        "action": "steer_ack",
+        "delivery": "steer"
+      },
+      {
+        "ms": 1798036149881,
+        "action": "out_of_inbox"
+      },
+      {
+        "ms": 1798036162340,
+        "action": "write",
+        "file": "summarize.py",
+        "mtime": 1798036162282
+      },
+      {
+        "ms": 1798036162340,
+        "action": "write",
+        "file": "test_summarize.py",
+        "mtime": 1798036162285
+      },
+      {
+        "ms": 1798036166788,
+        "action": "write",
+        "file": "summary.json",
+        "mtime": 1798036166736
+      },
+      {
+        "ms": 1798036167001,
+        "action": "write",
+        "file": "summary.json",
+        "mtime": 1798036166894
+      },
+      {
+        "ms": 1798036231541,
+        "action": "finish",
+        "outcome": "succeeded"
+      },
+      {
+        "ms": 1798036231547,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036226470,
+          "ran": 1798036226471,
+          "completed": 1798036226519
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231548,
+        "action": "tool",
+        "name": "resource_broker_logs",
+        "time": {
+          "created": 1798036226471,
+          "ran": 1798036226501,
+          "completed": 1798036226506
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231548,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036222788,
+          "ran": 1798036223288,
+          "completed": 1798036223291
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231548,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036212527,
+          "ran": 1798036213052,
+          "completed": 1798036221061
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231548,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036202082,
+          "ran": 1798036202664,
+          "completed": 1798036210669
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231548,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036191557,
+          "ran": 1798036192301,
+          "completed": 1798036200307
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231549,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036180889,
+          "ran": 1798036181418,
+          "completed": 1798036189432
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231549,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036170289,
+          "ran": 1798036170292,
+          "completed": 1798036170298
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231549,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036170292,
+          "ran": 1798036170294,
+          "completed": 1798036178299
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231549,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036166392,
+          "ran": 1798036166393,
+          "completed": 1798036167291
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": [
+          "2"
+        ]
+      },
+      {
+        "ms": 1798036231549,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036166393,
+          "ran": 1798036166511,
+          "completed": 1798036166964
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231549,
+        "action": "tool",
+        "name": "resource_broker_status",
+        "time": {
+          "created": 1798036166513,
+          "ran": 1798036166515,
+          "completed": 1798036166640
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036154710,
+          "ran": 1798036162271,
+          "completed": 1798036162299
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036152942,
+          "ran": 1798036152943,
+          "completed": 1798036152966
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036152943,
+          "ran": 1798036152945,
+          "completed": 1798036152956
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036152946,
+          "ran": 1798036152947,
+          "completed": 1798036152961
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036141226,
+          "ran": 1798036141809,
+          "completed": 1798036149817
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "resource_broker_submit",
+        "time": {
+          "created": 1798036138079,
+          "ran": 1798036139340,
+          "completed": 1798036139346
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036128002,
+          "ran": 1798036136146,
+          "completed": 1798036136149
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036126024,
+          "ran": 1798036126026,
+          "completed": 1798036126156
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036126026,
+          "ran": 1798036126074,
+          "completed": 1798036126153
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231550,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036126075,
+          "ran": 1798036126076,
+          "completed": 1798036126122
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036126077,
+          "ran": 1798036126111,
+          "completed": 1798036126124
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036122496,
+          "ran": 1798036122498,
+          "completed": 1798036122748
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036122498,
+          "ran": 1798036122540,
+          "completed": 1798036122571
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036122541,
+          "ran": 1798036122543,
+          "completed": 1798036122571
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036122546,
+          "ran": 1798036122549,
+          "completed": 1798036122570
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "glob",
+        "time": {
+          "created": 1798036122549,
+          "ran": 1798036122551,
+          "completed": 1798036122574
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036119023,
+          "ran": 1798036119027,
+          "completed": 1798036119257
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036119030,
+          "ran": 1798036119059,
+          "completed": 1798036119068
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "resource_broker_capabilities",
+        "time": {
+          "created": 1798036119060,
+          "ran": 1798036119061,
+          "completed": 1798036119071
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116415,
+          "ran": 1798036116424,
+          "completed": 1798036116454
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231551,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116425,
+          "ran": 1798036116428,
+          "completed": 1798036116456
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036231552,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116430,
+          "ran": 1798036116432,
+          "completed": 1798036116457
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": true,
+        "tests": []
+      }
+    ],
+    "wire": [
+      "1798036141814 sent 3 8000",
+      "1798036149816 reply 3 8000",
+      "1798036170295 sent 5 8000",
+      "1798036178298 reply 5 8000",
+      "1798036181421 sent 6 8000",
+      "1798036189429 reply 6 8000",
+      "1798036192303 sent 7 8000",
+      "1798036200305 reply 7 8000",
+      "1798036202666 sent 8 8000",
+      "1798036210669 reply 8 8000",
+      "1798036213057 sent 9 8000",
+      "1798036221060 reply 9 8000",
+      "1798036223289 sent 10 8000",
+      "1798036223290 reply 10 8000"
+    ],
+    "hook_checks": 7,
+    "denied": 0,
+    "wrapper": [
+      "managed"
+    ],
+    "gradle": [
+      "1798036184577 managed [build]"
+    ],
+    "jar_tests": true,
+    "qa": true,
+    "jobs": [
+      [
+        "succeeded",
+        1798036139345,
+        1798036181118,
+        1798036222390
+      ]
+    ]
+  },
+  "slug": {
+    "events": [
+      {
+        "ms": 1798036113713,
+        "action": "first_prompt"
+      },
+      {
+        "ms": 1798036152949,
+        "action": "steer_sent"
+      },
+      {
+        "ms": 1798036152956,
+        "action": "steer_ack",
+        "delivery": "steer"
+      },
+      {
+        "ms": 1798036156041,
+        "action": "out_of_inbox"
+      },
+      {
+        "ms": 1798036173463,
+        "action": "write",
+        "file": "summarize.py",
+        "mtime": 1798036173381
+      },
+      {
+        "ms": 1798036173464,
+        "action": "write",
+        "file": "test_summarize.py",
+        "mtime": 1798036173381
+      },
+      {
+        "ms": 1798036177888,
+        "action": "write",
+        "file": "summary.json",
+        "mtime": 1798036177774
+      },
+      {
+        "ms": 1798036272313,
+        "action": "finish",
+        "outcome": "succeeded"
+      },
+      {
+        "ms": 1798036272317,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036267379,
+          "ran": 1798036267396,
+          "completed": 1798036267655
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_logs",
+        "time": {
+          "created": 1798036267396,
+          "ran": 1798036267424,
+          "completed": 1798036267430
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036263734,
+          "ran": 1798036264427,
+          "completed": 1798036264430
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036253418,
+          "ran": 1798036254013,
+          "completed": 1798036262018
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036243293,
+          "ran": 1798036243981,
+          "completed": 1798036251985
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036233009,
+          "ran": 1798036233095,
+          "completed": 1798036241099
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036221637,
+          "ran": 1798036222256,
+          "completed": 1798036230261
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036211680,
+          "ran": 1798036211999,
+          "completed": 1798036220005
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036201015,
+          "ran": 1798036201562,
+          "completed": 1798036209566
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036189995,
+          "ran": 1798036190554,
+          "completed": 1798036198559
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036187234,
+          "ran": 1798036187375,
+          "completed": 1798036187379
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036177661,
+          "ran": 1798036177662,
+          "completed": 1798036177831
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": [
+          "2"
+        ]
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036177663,
+          "ran": 1798036177693,
+          "completed": 1798036177778
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036177694,
+          "ran": 1798036177695,
+          "completed": 1798036185735
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036164330,
+          "ran": 1798036173378,
+          "completed": 1798036173382
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036161490,
+          "ran": 1798036161491,
+          "completed": 1798036161515
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036161491,
+          "ran": 1798036161492,
+          "completed": 1798036161516
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036159125,
+          "ran": 1798036159127,
+          "completed": 1798036159284
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036159128,
+          "ran": 1798036159193,
+          "completed": 1798036159229
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_status",
+        "time": {
+          "created": 1798036159195,
+          "ran": 1798036159197,
+          "completed": 1798036159223
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036147254,
+          "ran": 1798036147908,
+          "completed": 1798036155940
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "resource_broker_submit",
+        "time": {
+          "created": 1798036143607,
+          "ran": 1798036145303,
+          "completed": 1798036145316
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036132402,
+          "ran": 1798036141823,
+          "completed": 1798036141836
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036127973,
+          "ran": 1798036127974,
+          "completed": 1798036128074
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036127975,
+          "ran": 1798036128004,
+          "completed": 1798036128076
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "glob",
+        "time": {
+          "created": 1798036128004,
+          "ran": 1798036128005,
+          "completed": 1798036128047
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036124974,
+          "ran": 1798036124975,
+          "completed": 1798036125240
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272318,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036124976,
+          "ran": 1798036125022,
+          "completed": 1798036125133
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125024,
+          "ran": 1798036125025,
+          "completed": 1798036125077
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125058,
+          "ran": 1798036125060,
+          "completed": 1798036125081
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125060,
+          "ran": 1798036125061,
+          "completed": 1798036125082
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "execute",
+        "time": {
+          "created": 1798036121064,
+          "ran": 1798036121419,
+          "completed": 1798036121481
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036118977,
+          "ran": 1798036118979,
+          "completed": 1798036119258
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036118979,
+          "ran": 1798036119023,
+          "completed": 1798036119036
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "resource_broker_capabilities",
+        "time": {
+          "created": 1798036119025,
+          "ran": 1798036119028,
+          "completed": 1798036119040
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116269,
+          "ran": 1798036116271,
+          "completed": 1798036116282
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116272,
+          "ran": 1798036116274,
+          "completed": 1798036116284
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036272319,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116274,
+          "ran": 1798036116275,
+          "completed": 1798036116285
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": true,
+        "tests": []
+      }
+    ],
+    "wire": [
+      "1798036147914 sent 3 8000",
+      "1798036155938 reply 3 8000",
+      "1798036177731 sent 5 8000",
+      "1798036185734 reply 5 8000",
+      "1798036190556 sent 6 8000",
+      "1798036198558 reply 6 8000",
+      "1798036201563 sent 7 8000",
+      "1798036209565 reply 7 8000",
+      "1798036212001 sent 8 8000",
+      "1798036220004 reply 8 8000",
+      "1798036222258 sent 9 8000",
+      "1798036230261 reply 9 8000",
+      "1798036233096 sent 10 8000",
+      "1798036241098 reply 10 8000",
+      "1798036243983 sent 11 8000",
+      "1798036251985 reply 11 8000",
+      "1798036254014 sent 12 8000",
+      "1798036262017 reply 12 8000",
+      "1798036264428 sent 13 8000",
+      "1798036264429 reply 13 8000"
+    ],
+    "hook_checks": 9,
+    "denied": 0,
+    "wrapper": [
+      "managed"
+    ],
+    "gradle": [
+      "1798036225935 managed [build]"
+    ],
+    "jar_tests": true,
+    "qa": true,
+    "jobs": [
+      [
+        "succeeded",
+        1798036145312,
+        1798036222392,
+        1798036263787
+      ]
+    ]
+  },
+  "duration": {
+    "events": [
+      {
+        "ms": 1798036113714,
+        "action": "first_prompt"
+      },
+      {
+        "ms": 1798036146918,
+        "action": "steer_sent"
+      },
+      {
+        "ms": 1798036146936,
+        "action": "steer_ack",
+        "delivery": "steer"
+      },
+      {
+        "ms": 1798036149918,
+        "action": "out_of_inbox"
+      },
+      {
+        "ms": 1798036166246,
+        "action": "write",
+        "file": "summarize.py",
+        "mtime": 1798036166098
+      },
+      {
+        "ms": 1798036166246,
+        "action": "write",
+        "file": "test_summarize.py",
+        "mtime": 1798036166107
+      },
+      {
+        "ms": 1798036170231,
+        "action": "write",
+        "file": "summary.json",
+        "mtime": 1798036170226
+      },
+      {
+        "ms": 1798036188151,
+        "action": "finish",
+        "outcome": "succeeded"
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036183301,
+          "ran": 1798036183472,
+          "completed": 1798036183530
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036181595,
+          "ran": 1798036181597,
+          "completed": 1798036181605
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036181598,
+          "ran": 1798036181599,
+          "completed": 1798036181604
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036169967,
+          "ran": 1798036169968,
+          "completed": 1798036170319
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": [
+          "2"
+        ]
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036169969,
+          "ran": 1798036170012,
+          "completed": 1798036170235
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036170013,
+          "ran": 1798036170067,
+          "completed": 1798036178083
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036157870,
+          "ran": 1798036165744,
+          "completed": 1798036166115
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036155422,
+          "ran": 1798036155424,
+          "completed": 1798036155434
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036155426,
+          "ran": 1798036155428,
+          "completed": 1798036155433
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036152818,
+          "ran": 1798036152819,
+          "completed": 1798036152958
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036152820,
+          "ran": 1798036152876,
+          "completed": 1798036152890
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "resource_broker_status",
+        "time": {
+          "created": 1798036152877,
+          "ran": 1798036152879,
+          "completed": 1798036152887
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036141070,
+          "ran": 1798036141809,
+          "completed": 1798036149818
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "resource_broker_submit",
+        "time": {
+          "created": 1798036137710,
+          "ran": 1798036139341,
+          "completed": 1798036139345
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036127318,
+          "ran": 1798036136061,
+          "completed": 1798036136064
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036125491,
+          "ran": 1798036125492,
+          "completed": 1798036125581
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188155,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036125492,
+          "ran": 1798036125521,
+          "completed": 1798036125582
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125522,
+          "ran": 1798036125523,
+          "completed": 1798036125558
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "glob",
+        "time": {
+          "created": 1798036125551,
+          "ran": 1798036125553,
+          "completed": 1798036125564
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036122241,
+          "ran": 1798036122243,
+          "completed": 1798036122479
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036122243,
+          "ran": 1798036122278,
+          "completed": 1798036122286
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036122279,
+          "ran": 1798036122280,
+          "completed": 1798036122288
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036119426,
+          "ran": 1798036119427,
+          "completed": 1798036119604
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036119428,
+          "ran": 1798036119460,
+          "completed": 1798036119468
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "resource_broker_capabilities",
+        "time": {
+          "created": 1798036119461,
+          "ran": 1798036119462,
+          "completed": 1798036119471
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116725,
+          "ran": 1798036116728,
+          "completed": 1798036116746
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116730,
+          "ran": 1798036116734,
+          "completed": 1798036116748
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116735,
+          "ran": 1798036116735,
+          "completed": 1798036116749
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": true,
+        "tests": []
+      },
+      {
+        "ms": 1798036188156,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036116737,
+          "ran": 1798036116738,
+          "completed": 1798036116774
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": true,
+        "tests": []
+      }
+    ],
+    "wire": [
+      "1798036141813 sent 3 8000",
+      "1798036149817 reply 3 8000",
+      "1798036170076 sent 5 8000",
+      "1798036178081 reply 5 8000",
+      "1798036181601 sent 6 8000",
+      "1798036181603 reply 6 8000"
+    ],
+    "hook_checks": 8,
+    "denied": 0,
+    "wrapper": [
+      "managed"
+    ],
+    "gradle": [
+      "1798036142839 managed [build]"
+    ],
+    "jar_tests": true,
+    "qa": true,
+    "jobs": [
+      [
+        "succeeded",
+        1798036139344,
+        1798036139347,
+        1798036181114
+      ]
+    ]
+  },
+  "mask": {
+    "events": [
+      {
+        "ms": 1798036113708,
+        "action": "first_prompt"
+      },
+      {
+        "ms": 1798036156281,
+        "action": "steer_sent"
+      },
+      {
+        "ms": 1798036156292,
+        "action": "steer_ack",
+        "delivery": "steer"
+      },
+      {
+        "ms": 1798036159246,
+        "action": "out_of_inbox"
+      },
+      {
+        "ms": 1798036178334,
+        "action": "write",
+        "file": "summarize.py",
+        "mtime": 1798036178305
+      },
+      {
+        "ms": 1798036178335,
+        "action": "write",
+        "file": "test_summarize.py",
+        "mtime": 1798036178306
+      },
+      {
+        "ms": 1798036182388,
+        "action": "write",
+        "file": "summary.json",
+        "mtime": 1798036182274
+      },
+      {
+        "ms": 1798036312355,
+        "action": "finish",
+        "outcome": "succeeded"
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036307557,
+          "ran": 1798036307559,
+          "completed": 1798036307621
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_logs",
+        "time": {
+          "created": 1798036307560,
+          "ran": 1798036307595,
+          "completed": 1798036307601
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036301148,
+          "ran": 1798036301725,
+          "completed": 1798036304282
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036290642,
+          "ran": 1798036291365,
+          "completed": 1798036299370
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036280498,
+          "ran": 1798036281052,
+          "completed": 1798036289056
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036270320,
+          "ran": 1798036270863,
+          "completed": 1798036278866
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036260476,
+          "ran": 1798036260478,
+          "completed": 1798036260895
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036260479,
+          "ran": 1798036260527,
+          "completed": 1798036260575
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036260528,
+          "ran": 1798036260528,
+          "completed": 1798036268567
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312362,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036246500,
+          "ran": 1798036247125,
+          "completed": 1798036255133
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036236154,
+          "ran": 1798036236736,
+          "completed": 1798036244739
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036225659,
+          "ran": 1798036226178,
+          "completed": 1798036234199
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036215559,
+          "ran": 1798036216194,
+          "completed": 1798036224200
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036205185,
+          "ran": 1798036205777,
+          "completed": 1798036213782
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036195015,
+          "ran": 1798036195626,
+          "completed": 1798036203630
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036192122,
+          "ran": 1798036192132,
+          "completed": 1798036192135
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036182158,
+          "ran": 1798036182159,
+          "completed": 1798036182344
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": [
+          "3"
+        ]
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036182159,
+          "ran": 1798036182192,
+          "completed": 1798036182278
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036182193,
+          "ran": 1798036182193,
+          "completed": 1798036190241
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036168853,
+          "ran": 1798036178303,
+          "completed": 1798036178307
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036166277,
+          "ran": 1798036166285,
+          "completed": 1798036166336
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036166286,
+          "ran": 1798036166290,
+          "completed": 1798036166333
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036162192,
+          "ran": 1798036162197,
+          "completed": 1798036162368
+        },
+        "status": "completed",
+        "qa": true,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036162197,
+          "ran": 1798036162256,
+          "completed": 1798036162282
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_status",
+        "time": {
+          "created": 1798036162257,
+          "ran": 1798036162259,
+          "completed": 1798036162277
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312363,
+        "action": "tool",
+        "name": "resource_broker_wait",
+        "time": {
+          "created": 1798036150660,
+          "ran": 1798036151181,
+          "completed": 1798036159198
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "resource_broker_submit",
+        "time": {
+          "created": 1798036147082,
+          "ran": 1798036148715,
+          "completed": 1798036148722
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "patch",
+        "time": {
+          "created": 1798036133545,
+          "ran": 1798036144789,
+          "completed": 1798036144818
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036129322,
+          "ran": 1798036129324,
+          "completed": 1798036129433
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036129324,
+          "ran": 1798036129361,
+          "completed": 1798036129431
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "glob",
+        "time": {
+          "created": 1798036129362,
+          "ran": 1798036129363,
+          "completed": 1798036129403
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036125770,
+          "ran": 1798036125770,
+          "completed": 1798036125986
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125771,
+          "ran": 1798036125798,
+          "completed": 1798036125842
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125798,
+          "ran": 1798036125799,
+          "completed": 1798036125841
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036125800,
+          "ran": 1798036125801,
+          "completed": 1798036125844
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036125801,
+          "ran": 1798036125802,
+          "completed": 1798036125876
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036121826,
+          "ran": 1798036121828,
+          "completed": 1798036122067
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "shell",
+        "time": {
+          "created": 1798036121828,
+          "ran": 1798036121881,
+          "completed": 1798036122147
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "resource_broker_capabilities",
+        "time": {
+          "created": 1798036121881,
+          "ran": 1798036121882,
+          "completed": 1798036121932
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036121914,
+          "ran": 1798036121916,
+          "completed": 1798036121929
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "execute",
+        "time": {
+          "created": 1798036118401,
+          "ran": 1798036118548,
+          "completed": 1798036118590
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116702,
+          "ran": 1798036116704,
+          "completed": 1798036116708
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116705,
+          "ran": 1798036116712,
+          "completed": 1798036116721
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": false,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "skill",
+        "time": {
+          "created": 1798036116714,
+          "ran": 1798036116717,
+          "completed": 1798036116724
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": true,
+        "tests": []
+      },
+      {
+        "ms": 1798036312364,
+        "action": "tool",
+        "name": "read",
+        "time": {
+          "created": 1798036116718,
+          "ran": 1798036116719,
+          "completed": 1798036116748
+        },
+        "status": "completed",
+        "qa": false,
+        "skill": true,
+        "tests": []
+      }
+    ],
+    "wire": [
+      "1798036151188 sent 3 8000",
+      "1798036159197 reply 3 8000",
+      "1798036182236 sent 5 8000",
+      "1798036190239 reply 5 8000",
+      "1798036195628 sent 6 8000",
+      "1798036203630 reply 6 8000",
+      "1798036205779 sent 7 8000",
+      "1798036213781 reply 7 8000",
+      "1798036216196 sent 8 8000",
+      "1798036224199 reply 8 8000",
+      "1798036226192 sent 9 8000",
+      "1798036234198 reply 9 8000",
+      "1798036236737 sent 10 8000",
+      "1798036244739 reply 10 8000",
+      "1798036247127 sent 11 8000",
+      "1798036255130 reply 11 8000",
+      "1798036260564 sent 12 8000",
+      "1798036268566 reply 12 8000",
+      "1798036270864 sent 13 8000",
+      "1798036278866 reply 13 8000",
+      "1798036281054 sent 14 8000",
+      "1798036289056 reply 14 8000",
+      "1798036291366 sent 15 8000",
+      "1798036299369 reply 15 8000",
+      "1798036301726 sent 16 8000",
+      "1798036304282 reply 16 8000"
+    ],
+    "hook_checks": 12,
+    "denied": 0,
+    "wrapper": [
+      "managed"
+    ],
+    "gradle": [
+      "1798036266591 managed [build]"
+    ],
+    "jar_tests": true,
+    "qa": true,
+    "jobs": [
+      [
+        "succeeded",
+        1798036148720,
+        1798036263790,
+        1798036304281
+      ]
+    ]
+  }
+}
