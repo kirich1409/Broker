@@ -69,7 +69,7 @@ def current(status):
 def resource():
     status = inventory()
     d = physical(status) if args.physical else None
-    item = dict(id=slot_id, type="android", tags=[slot, args.model],
+    item = dict(id=slot_id, type="android", tags=[],
                 instance="slot:" + slot_id, state="unavailable")
     if state.get("lease"):
         active = current(status)

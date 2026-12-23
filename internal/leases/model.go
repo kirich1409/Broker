@@ -86,6 +86,7 @@ type Key struct {
 	ID       string `json:"id"`
 }
 type Assignment struct {
+	RequiredTags []string `json:"required-tags,omitempty"`
 	Key
 	Instance   string            `json:"instance"`
 	Type       string            `json:"type"`
@@ -186,7 +187,7 @@ func match(needs []Need, available []candidate) []Assignment {
 	result := make([]Assignment, len(slots))
 	for i, j := range picked {
 		c := available[j]
-		result[i] = Assignment{Key: c.Key, Type: c.resource.Type, Instance: c.resource.Instance, Generation: job.ID("gen"), Cold: c.resource.State == "cold"}
+		result[i] = Assignment{RequiredTags: slots[i].Tags, Key: c.Key, Type: c.resource.Type, Instance: c.resource.Instance, Generation: job.ID("gen"), Cold: c.resource.State == "cold"}
 	}
 	return result
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -46,9 +47,24 @@ type Leases struct {
 	Offer   string `toml:"offer" json:"offer"`
 	Prepare string `toml:"prepare" json:"prepare"`
 }
+
+func validTags(tags []string) bool {
+	if len(tags) > 32 {
+		return false
+	}
+	for _, tag := range tags {
+		if strings.TrimSpace(tag) == "" || len(tag) > 128 || strings.ContainsAny(tag, "\x00\r\n") {
+			return false
+		}
+	}
+	return true
+}
+
 type Provider struct {
-	Command string   `toml:"command"`
-	Args    []string `toml:"args,omitempty"`
+	Tags         []string            `toml:"tags,omitempty"`
+	ResourceTags map[string][]string `toml:"resource-tags,omitempty"`
+	Command      string              `toml:"command"`
+	Args         []string            `toml:"args,omitempty"`
 }
 type Profile struct {
 	Admission Admission           `toml:"admission" json:"admission"`
@@ -134,6 +150,14 @@ func (c Profile) Validate() error {
 		return errors.New("too many providers")
 	}
 	for k, p := range c.Providers {
+		if !validTags(p.Tags) || len(p.ResourceTags) > 256 {
+			return fmt.Errorf("providers.%s: invalid resource labels", k)
+		}
+		for id, tags := range p.ResourceTags {
+			if id == "" || len(id) > 256 || !validTags(tags) {
+				return fmt.Errorf("providers.%s: invalid resource entry", k)
+			}
+		}
 		if !name.MatchString(k) || p.Command == "" {
 			return fmt.Errorf("providers.%s.command: invalid provider", k)
 		}

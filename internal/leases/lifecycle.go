@@ -12,6 +12,16 @@ import (
 	"resourcebroker/internal/providers"
 )
 
+func (d *catalog) satisfies(a Assignment, r providers.Resource) bool {
+	tags := d.tags(r)
+	for _, tag := range a.RequiredTags {
+		if !slices.Contains(tags, tag) {
+			return false
+		}
+	}
+	return true
+}
+
 func same(a Assignment, r providers.Resource) bool {
 	return r.ID == a.ID && r.Generation == a.Generation && r.State == "busy" && r.Type == a.Type && len(r.Connection) > 0
 }
@@ -39,7 +49,7 @@ func (m *Manager) prepareOne(ctx context.Context, a Assignment) (Assignment, err
 			}
 		}
 	}
-	if err != nil || !same(a, r) || (!a.Cold && a.Instance != r.Instance) {
+	if err != nil || !same(a, r) || !d.satisfies(a, r) || (!a.Cold && a.Instance != r.Instance) {
 		return a, job.ErrUnavailable
 	}
 	a.Instance = r.Instance

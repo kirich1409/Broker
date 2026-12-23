@@ -191,6 +191,9 @@ func cli(args []string) (int, error) {
 	case "register-existing":
 		return call(registration)
 	case "acquire":
+		if need.Type == "" && (len(need.Tags) > 0 || need.Provider != "") {
+			return 0, job.ErrInvalid
+		}
 		if need.Type != "" {
 			acquisition.Needs = append(acquisition.Needs, need)
 		}

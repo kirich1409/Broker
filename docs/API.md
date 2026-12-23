@@ -91,3 +91,32 @@ ACQ=$(printf '%s' "$OFFER" | python3 -c 'import json,sys; print(json.load(sys.st
 У ошибки есть `code`, `message` и `data` с полями `reason`, `retryable` и иногда `retry-after-ms`. Для `recovering`, `busy`, `queue_full`, `disk_reserve` следуйте интервалу повтора. При `invalid_params`, `incompatible_version` или `request_conflict` проверьте запрос. При `lease_inactive` прекратите работу с устройством. При `storage_unavailable` сначала восстановите доступ к диску и запросите состояние по прежнему ключу. Создание новой попытки может дублировать побочный эффект команды.
 
 Отдельные методы Unix API для панели — `v1.overview`, `v1.watch` с `after`, `v1.jobs`, `v1.metrics`, `v1.settings` и `v1.apply`. У истории диапазон по времени приёма `[from,to)` в миллисекундах, по умолчанию 24 часа, максимум 366 дней. Фильтры `pool`, `workload`, `task-id`, `state`. Для следующей страницы передайте `next` как `before`, размер `limit` от 1 до 100. В `apply` передайте `version` из `settings.config` и изменённые разделы целиком. Сначала используйте `preview=true`. При `config_conflict` перечитайте настройки. HTTP-панель не предоставляет исполнение команд, чтение логов, файлов или талонов.
+
+## История аренд в SQLite
+
+Схема 4 добавляет журнал `lease_events` в `broker.sqlite`. Перед миграцией брокер создаёт резервную копию. Сохраняются прежние итоговые записи `leases`. Время уже прошедших переходов неизвестно, поэтому журнал начинается с новых изменений. В `lease_holds` находятся только действующие блокировки.
+
+Событие пишется в одной транзакции с изменением аренды. `kind` принимает значения `state` (состояние или причина), `renewed` (новое продление), `resources` (частичное освобождение) и `jobs` (изменение списка связанных команд). Каждое событие содержит актуальные списки ресурсов и команд после операции. При одновременных изменениях записывается одна строка. Запросы чтения, повторная доставка продления и сохранение без изменений строк не добавляют. Журнал не содержит талонов, параметров подключения и хешей талонов. Автоматического удаления событий нет.
+
+Для разбора одной аренды используйте публичный acquire-id. Порядок задаёт sequence, даже когда два события попали в одну миллисекунду.
+
+```sql
+SELECT sequence, at_ms, kind, state, reason, expires_at_ms, resources, jobs
+FROM lease_events WHERE acquire_id = ? ORDER BY sequence;
+```
+
+Пример расчёта времени ожидания, выданной аренды и очистки в миллисекундах. Пропущенные этапы дают NULL. Длительность аренды не измеряет фактическую активность на устройстве.
+
+```sql
+WITH steps AS (
+  SELECT acquire_id,
+    min(at_ms) FILTER (WHERE state='queued') AS queued,
+    min(at_ms) FILTER (WHERE state='offered') AS offered,
+    min(at_ms) FILTER (WHERE state='granted') AS granted,
+    min(at_ms) FILTER (WHERE state='releasing') AS releasing,
+    min(at_ms) FILTER (WHERE state='released') AS released
+  FROM lease_events WHERE kind='state' GROUP BY acquire_id
+)
+SELECT acquire_id, offered-queued AS wait_ms, releasing-granted AS lease_ms,
+       released-releasing AS cleanup_ms FROM steps;
+```

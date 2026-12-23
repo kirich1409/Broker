@@ -21,7 +21,10 @@ var queueSchema string
 //go:embed migrations/003_leases.sql
 var leaseSchema string
 
-const currentVersion = 3
+//go:embed migrations/004_lease_events.sql
+var leaseEventsSchema string
+
+const currentVersion = 4
 
 type Store struct{ db, reader *sql.DB }
 
@@ -118,6 +121,11 @@ func migrate(db *sql.DB) error {
 		fallthrough
 	case 2:
 		if _, err = tx.Exec(leaseSchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 3:
+		if _, err = tx.Exec(leaseEventsSchema); err != nil {
 			return err
 		}
 	case currentVersion:

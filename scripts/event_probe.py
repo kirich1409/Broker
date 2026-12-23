@@ -168,11 +168,11 @@ async def codex(root,live):
         await response(proc,5)
 
 
-def opencode(root,live,trial=None):
+def opencode(root,live,trial=None,*,server_command=None):
     config=root/'profile/opencode'
     config.mkdir(parents=True)
     settings={'model':'openai/'+MODEL,'small_model':'openai/'+MODEL,'automations':True,
-              'mcp':{'servers':{'broker_probe':{'type':'local','command':command(root),'codemode':False}}}}
+              'mcp':{'servers':{'broker_probe':{'type':'local','command':server_command or command(root),'codemode':False}}}}
     (config/'opencode.json').write_text(json.dumps(settings))
     env={k:os.environ[k] for k in ('HOME','PATH','TMPDIR','LANG') if k in os.environ}
     env['XDG_CONFIG_HOME']=str(config.parent)

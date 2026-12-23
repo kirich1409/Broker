@@ -24,7 +24,19 @@ type live struct {
 	cancel   context.CancelFunc
 }
 
+// Merge declared labels without modifying the driver's cached slices.
+func (d *catalog) tags(r providers.Resource) []string {
+	extra := d.config.ResourceTags[r.ID]
+	if len(d.config.Tags)+len(extra) == 0 {
+		return r.Tags
+	}
+	tags := slices.Concat(r.Tags, d.config.Tags, extra)
+	slices.Sort(tags)
+	return slices.Compact(tags)
+}
+
 type catalog struct {
+	config   config.Provider
 	client   *providers.Client
 	online   bool
 	items    []providers.Resource
@@ -60,7 +72,7 @@ func Open(dir string, cfg config.Profile, repo Repository) (*Manager, error) {
 		limit: cfg.Admission.QueueLimit, ttl: config.Duration(cfg.Leases.TTL), offer: config.Duration(cfg.Leases.Offer), prepare: config.Duration(cfg.Leases.Prepare),
 		changed: make(chan struct{}), wake: make(chan struct{}, 1), events: make(chan struct{}, 1), idle: time.Minute}
 	for name, driver := range cfg.Providers {
-		m.drivers[name] = &catalog{client: providers.New(dir, name, driver)}
+		m.drivers[name] = &catalog{config: driver, client: providers.New(dir, name, driver)}
 	}
 	pending, err := repo.PendingLeases()
 	if err != nil {
@@ -216,6 +228,7 @@ func (m *Manager) inventory() ([]candidate, []Capacity) {
 			counts = append(counts, Capacity{Provider: name, Online: d.online, State: state})
 		}
 		for _, r := range d.items {
+			r.Tags = d.tags(r)
 			key := Key{name, r.ID}
 			state := r.State
 			if !d.online {

@@ -4,12 +4,51 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
 )
 
-func writeLease(tx *sql.Tx, r leases.Record) error {
+// Keep the event and live reservations in the same transaction. Project only
+// diagnostic fields, never bearer credentials, connection data or record hashes.
+func appendLeaseEvent(tx *sql.Tx, r leases.Record, renewed bool) error {
+	keys := make([]leases.Key, 0, len(r.Held))
+	for _, h := range r.Held {
+		keys = append(keys, h.Key)
+	}
+	resources, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	jobs, err := json.Marshal(append([]string{}, r.Jobs...))
+	if err != nil {
+		return err
+	}
+	var state, reason, held, linked string
+	err = tx.QueryRow(`SELECT state,reason,resources,jobs FROM lease_events
+        WHERE acquire_id=? ORDER BY sequence DESC LIMIT 1`, r.ID).Scan(&state, &reason, &held, &linked)
+	var kind string
+	switch {
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return err
+	case renewed:
+		kind = "renewed"
+	case err != nil || state != r.State || reason != r.Reason:
+		kind = "state"
+	case held != string(resources):
+		kind = "resources"
+	case linked != string(jobs):
+		kind = "jobs"
+	default:
+		return nil
+	}
+	_, err = tx.Exec(`INSERT INTO lease_events(acquire_id,at_ms,kind,state,reason,expires_at_ms,resources,jobs)
+        VALUES(?,?,?,?,?,NULLIF(?,0),?,?)`, r.ID, time.Now().UnixMilli(), kind, r.State, r.Reason, r.ExpiresAt, string(resources), string(jobs))
+	return err
+}
+
+func writeLease(tx *sql.Tx, r leases.Record, renewed bool) error {
 	data, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -27,7 +66,7 @@ func writeLease(tx *sql.Tx, r leases.Record) error {
 			return err
 		}
 	}
-	return nil
+	return appendLeaseEvent(tx, r, renewed)
 }
 
 func (s *Store) SaveLease(r leases.Record) error {
@@ -36,7 +75,7 @@ func (s *Store) SaveLease(r leases.Record) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err = writeLease(tx, r); err != nil {
+	if err = writeLease(tx, r, false); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -97,7 +136,7 @@ func (s *Store) RenewLease(r leases.Record, key string) (int64, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
-	if err = writeLease(tx, r); err != nil {
+	if err = writeLease(tx, r, true); err != nil {
 		return 0, err
 	}
 	if _, err = tx.Exec("INSERT INTO renewals(request_id,acquire_id,expires_at_ms) VALUES(?,?,?)", key, r.ID, r.ExpiresAt); err != nil {
