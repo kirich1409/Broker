@@ -62,7 +62,7 @@ func toolError(err error) *mcp.CallToolResult {
 }
 
 func Server(dir string, observeOnly bool) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "resource-broker", Version: "1.0.0-rc.1"},
+	server := mcp.NewServer(&mcp.Implementation{Name: "resource-broker", Version: "0.1.0"},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	b := &bridge{dir, server, make(chan struct{}, 6)}
 	add[struct{}](b, "capabilities", "List configured workloads and resource availability. A snapshot never reserves resources.")
