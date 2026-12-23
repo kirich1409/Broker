@@ -32,7 +32,7 @@ CLI `broker wait JOB-ID --timeout 45s --json` и MCP `wait` с `job-id` прин
 |---|---|---|
 | `capabilities` | `{}` | Классы, доступность, максимальное время исполнения, типы и теги ресурсов. Снимок не создаёт резерва |
 | `status` | Ровно один из `job-id` или `acquire-id` | Текущий статус без продления TTL |
-| `wait` | Те же поля и `timeout-ms` от 1 до 8000 | Конечный результат либо снимок по дедлайну. Для аренды возвращается в том числе `offered` |
+| `wait` | Те же поля и `timeout-ms` от 1 до 45000 для job-id через CLI/MCP, до 8000 для acquire-id и одиночного RPC | Конечный результат либо снимок по дедлайну. Для аренды возвращается в том числе `offered` |
 | `submit` | `request-id`, `workload`, `root`, `cwd`, `argv` и необязательные поля ниже | `job-id`, `state`, `replayed`, иногда `reason` |
 | `cancel` | Один из `job-id` или `acquire-id` | Состояние после запроса отмены. Уже выданный ресурс возвращается через `release` |
 | `logs` | `job-id`, `stream`, `offset` в байтах с нуля, `limit` 1…65536 | `data-base64`, `next-offset`, `eof`, `truncated` |
