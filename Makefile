@@ -1,7 +1,7 @@
 .PHONY: build demo test verify agent-test agents-live agents-live-rule
 
 build:
-	go build -trimpath -ldflags="-s -w" -o broker ./cmd/broker
+	go build -buildvcs=false -trimpath -ldflags="-s -w" -o broker ./cmd/broker
 
 demo: build
 	python3 scripts/demo.py
@@ -23,3 +23,10 @@ verify: build test
 	go mod verify
 	python3 examples/codex-hooks/test_guard.py
 	python3 scripts/demo.py --check
+
+.PHONY: install uninstall enable disable
+install: build
+	python3 scripts/install.py install
+
+uninstall enable disable:
+	python3 scripts/install.py $@

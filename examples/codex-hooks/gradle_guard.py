@@ -1,6 +1,7 @@
 """Optional Codex PreToolUse reminder for common literal Gradle invocations."""
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import sys
@@ -42,6 +43,11 @@ def direct(command, depth=0):
 
 if __name__ == "__main__":
     event = json.load(sys.stdin)
+    if sys.argv[1:] == ["--project-only"]:
+        cwd = Path(event.get("cwd") or os.getcwd()).resolve()
+        if not any((d/".agents/skills/resource-broker/SKILL.md").is_file()
+                   for d in (cwd, *cwd.parents) if d != Path.home().resolve()):
+            sys.exit(0)
     deny = (event.get("hook_event_name") == "PreToolUse" and event.get("tool_name") == "Bash"
             and direct(event["tool_input"]["command"]))
     if len(sys.argv) == 3 and sys.argv[1] == "--audit":
