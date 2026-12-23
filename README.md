@@ -4,7 +4,17 @@
 
 **Версия 0.1.1** для macOS. Стенд приёмки — M3 Max с 36 ГиБ. Реальный Android-эмулятор на этом стенде не проверялся. Проверены параллельные сборки Gradle и Xcode на Mac, две сессии на физическом Android-устройстве и восстановление после падения. [Результаты, ограничения и команды проверки](docs/ACCEPTANCE.md).
 
-[Пилот 0.1.1](docs/PILOT.md) · [Статус пяти условий выпуска 0.1.0](docs/V1_REVIEW.md) · [Результаты приёмки](docs/V1_ACCEPTANCE.md)
+[Релизы](https://github.com/kirich1409/Broker/releases) · [План версий](https://github.com/kirich1409/Broker/milestones) · [Задачи](https://github.com/kirich1409/Broker/issues) · [Как внести изменения](CONTRIBUTING.md)
+
+## Ближайшие этапы
+
+| Версия | Цель |
+|---|---|
+| [0.1.2](https://github.com/kirich1409/Broker/milestone/1) | [Пилот](docs/PILOT.md) на Android-проекте, переподключение устройств и диагностика ADB |
+| [0.2.0](https://github.com/kirich1409/Broker/milestone/2) | Измерения на macOS и проверка прогноза памяти без изменения очереди |
+| [0.3.0](https://github.com/kirich1409/Broker/milestone/3) | Предварительный план допуска по бюджету RAM после оценки точности прогноза |
+
+[Идеи без версии](https://github.com/kirich1409/Broker/labels/idea) · [Статус пяти условий выпуска 0.1.0](docs/V1_REVIEW.md) · [Результаты приёмки](docs/V1_ACCEPTANCE.md)
 
 ## Посмотреть за минуту
 
