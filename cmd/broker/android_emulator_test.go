@@ -48,12 +48,19 @@ func emulatorBroker(t *testing.T) (string, *exec.Cmd, *api.Client, string) {
 sys.path.insert(0,%q)
 import android_emulator as driver
 driver.normal_pressure = lambda: not (driver.Path(__file__).parent / "pressure").exists()
+class Usage:
+    @property
+    def free(self):
+        path = driver.Path(__file__).parent / "free"
+        return (int(path.read_text()) if path.exists() else 20000) << 20
+driver.shutil.disk_usage = lambda root: Usage()
 driver.main()
 `, drivers))
 	put("cmdline-tools/latest/bin/avdmanager", `#!/bin/sh
 echo "$@" > "$ANDROID_HOME/created"
 `)
 	put("emulator/emulator", `#!/bin/sh
+echo "$@" > "$ANDROID_HOME/flags"
 echo "$4" > "$ANDROID_HOME/port"
 echo "$2" > "$ANDROID_HOME/name"
 exec sleep 45
@@ -100,6 +107,9 @@ func TestEmulatorVariants(t *testing.T) {
 	g := confirm(t, c, q.ID)
 	if data, err := os.ReadFile(filepath.Join(sdk, "created")); err != nil || !strings.Contains(string(data), "system-images;android-33;google_apis;") || !strings.Contains(string(data), "-d pixel_7") {
 		t.Fatal(err, string(data))
+	}
+	if flags, err := os.ReadFile(filepath.Join(sdk, "flags")); err != nil || !strings.Contains(string(flags), " -no-window ") || !strings.Contains(string(flags), " -no-snapshot ") || strings.Contains(string(flags), " -snapshot ") {
+		t.Fatal("expected headless cold start", err, string(flags))
 	}
 	if err := server.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -160,6 +170,56 @@ func TestEmulatorPressure(t *testing.T) {
 		t.Fatal(err)
 	}
 	if q := acq(t, c, leases.Need{Type: "android"}); q.State != "queued" {
+		t.Fatal(q)
+	}
+}
+
+func TestEmulatorDisk(t *testing.T) {
+	dir, _, c, sdk := emulatorBroker(t)
+	setFree := func(mib string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(sdk, "free"), []byte(mib), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := filepath.Join(dir, "providers", "vm")
+	retired := filepath.Join(root, ".retired-gen_"+strings.Repeat("a", 32))
+	unrelated := filepath.Join(root, "gen_"+strings.Repeat("b", 32))
+	for _, path := range []string{retired, unrelated} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setFree("14335")
+	need := leases.Need{Type: "android", Tags: []string{"emulator"}}
+	q := acq(t, c, need)
+	if q.State != "queued" {
+		t.Fatal(q)
+	}
+	if _, err := os.Stat(retired); !os.IsNotExist(err) {
+		t.Fatal("retired directory left behind")
+	}
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Fatal("unowned directory touched")
+	}
+	setFree("14336")
+	waitLease(t, c, q.ID, "offered")
+	setFree("0")
+	var g leases.Grant
+	if err := c.Call("v1.confirm", api.AcquireID{ID: q.ID}, &g); err != nil || g.LeaseID != "" {
+		t.Fatal(err, g.State)
+	}
+	waitLease(t, c, q.ID, "failed")
+	if _, err := os.Stat(filepath.Join(sdk, "created")); !os.IsNotExist(err) {
+		t.Fatal("created without space")
+	}
+	setFree("20000")
+	next := acq(t, c, need)
+	waitLease(t, c, next.ID, "offered")
+	g = confirm(t, c, next.ID)
+	setFree("0")
+	release(t, c, g)
+	if q := acq(t, c, need); q.State != "queued" {
 		t.Fatal(q)
 	}
 }
