@@ -95,9 +95,13 @@ class Images:
             if re.fullmatch(r"\.(install|discard)-[0-9a-f]{32}", path.name) and not path.is_symlink():
                 shutil.rmtree(path, ignore_errors=True)
 
-    def variants(self, installed, free):
-        cached = {p for p, path, _ in self.entries()
-                  if p[2] == self.abi and valid_image(path, p)}
+    def cached(self):
+        return {p for p, path, _ in self.entries()
+                if p[2] == self.abi and valid_image(path, p)}
+
+    def variants(self, installed, free, cached=None):
+        if cached is None:
+            cached = self.cached()
         remote = self.available() if free >= self.space else set()
         # Prefer existing packages, then standard phone images over special targets.
         def preference(p):
@@ -144,15 +148,52 @@ class Images:
                         shutil.rmtree(item)
                     else:
                         item.unlink()
-            # avdmanager derives its SDK root from the launcher's physical directory.
-            tools = Path("cmdline-tools/latest")
-            (stage / tools / "bin").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(self.sdk / tools / "bin/avdmanager", stage / tools / "bin")
-            for item in (tools / "lib", Path("emulator"), Path("platform-tools")):
-                (stage / item).symlink_to(self.sdk / item)
-            (stage / ".broker-image").write_text(json.dumps(parts))
+            self.prepare_root(stage, parts)
             stage.rename(target)
             return target
         finally:
             if stage.exists():
                 shutil.rmtree(stage)
+
+    def prepare_root(self, stage, parts):
+        # avdmanager derives its SDK root from the launcher's physical directory.
+        tools = Path("cmdline-tools/latest")
+        (stage / tools / "bin").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(self.sdk / tools / "bin/avdmanager", stage / tools / "bin")
+        for item in (tools / "lib", Path("emulator"), Path("platform-tools")):
+            (stage / item).symlink_to(self.sdk / item)
+        (stage / ".broker-image").write_text(json.dumps(parts))
+
+    def adopt(self, packages, available):
+        """Offline only. Prepare empty SDK roots before moving any image."""
+        if list(self.base.parent.glob("vm-*.json")):
+            raise ValueError("provider still has active records")
+        moves = []
+        for parts in packages:
+            target = self.base / image_key(parts)
+            source = self.sdk.joinpath("system-images", *parts)
+            if (parts not in available or parts[2] != self.abi or
+                    not valid_image(self.sdk, parts) or target.exists() or
+                    target.is_symlink() or source.stat().st_dev != self.base.stat().st_dev or
+                    any(p.is_symlink() for p in source.rglob("*"))):
+                raise ValueError("cannot adopt " + str(source))
+            moves.append((parts, source, target))
+        created, moved = [], []
+        try:
+            for parts, source, target in moves:
+                target.mkdir(mode=0o700)
+                created.append(target)
+                self.prepare_root(target, parts)
+                target.joinpath("system-images", *parts[:-1]).mkdir(parents=True)
+            for parts, source, target in moves:
+                destination = target.joinpath("system-images", *parts)
+                source.rename(destination)
+                moved.append((source, destination))
+        except Exception:
+            for source, destination in reversed(moved):
+                if source.exists():
+                    raise RuntimeError("SDK changed during import")
+                destination.rename(source)
+            for target in created:
+                shutil.rmtree(target)
+            raise
