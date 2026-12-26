@@ -86,6 +86,7 @@ type Key struct {
 	ID       string `json:"id"`
 }
 type Assignment struct {
+	Variant      []string `json:"variant,omitempty"`
 	RequiredTags []string `json:"required-tags,omitempty"`
 	Key
 	Instance   string            `json:"instance"`
@@ -96,7 +97,11 @@ type Assignment struct {
 }
 
 func (a Assignment) operation(action string) providers.Operation {
-	return providers.Operation{ID: a.ID, Generation: a.Generation, Instance: a.Instance, OperationID: action + "-" + a.Generation}
+	op := providers.Operation{ID: a.ID, Generation: a.Generation, Instance: a.Instance, OperationID: action + "-" + a.Generation}
+	if action == "prepare" {
+		op.Variant = a.Variant
+	}
+	return op
 }
 
 // Only the verification hash is persisted. Reconciliation fetches connection
@@ -121,11 +126,12 @@ type Repository interface {
 }
 
 type Capacity struct {
-	Provider string   `json:"provider"`
-	Online   bool     `json:"online"`
-	Type     string   `json:"type,omitempty"`
-	Tags     []string `json:"tags,omitempty"`
-	State    string   `json:"state"`
+	Variants [][]string `json:"variants,omitempty"`
+	Provider string     `json:"provider"`
+	Online   bool       `json:"online"`
+	Type     string     `json:"type,omitempty"`
+	Tags     []string   `json:"tags,omitempty"`
+	State    string     `json:"state"`
 }
 
 type Snapshot struct {
@@ -138,16 +144,28 @@ type candidate struct {
 	resource providers.Resource
 }
 
-func matches(n Need, c candidate) bool {
+// A cold slot can materialize exactly one of its advertised tag sets.
+func selectVariant(n Need, c candidate) ([]string, bool) {
 	if n.Provider != "" && c.Provider != n.Provider || c.resource.Type != n.Type {
-		return false
+		return nil, false
 	}
-	for _, tag := range n.Tags {
-		if !slices.Contains(c.resource.Tags, tag) {
-			return false
+	fits := func(extra []string) bool {
+		for _, tag := range n.Tags {
+			if !slices.Contains(c.resource.Tags, tag) && !slices.Contains(extra, tag) {
+				return false
+			}
+		}
+		return true
+	}
+	if len(c.resource.Variants) == 0 {
+		return nil, fits(nil)
+	}
+	for _, v := range c.resource.Variants {
+		if fits(v) {
+			return v, true
 		}
 	}
-	return true
+	return nil, false
 }
 
 // Augmenting paths find an entire matching even if a generic selector appears
@@ -167,7 +185,10 @@ func match(needs []Need, available []candidate) []Assignment {
 	var assign func(int, []bool) bool
 	assign = func(i int, seen []bool) bool {
 		for j, c := range available {
-			if seen[j] || !matches(slots[i], c) {
+			if seen[j] {
+				continue
+			}
+			if _, ok := selectVariant(slots[i], c); !ok {
 				continue
 			}
 			seen[j] = true
@@ -187,7 +208,8 @@ func match(needs []Need, available []candidate) []Assignment {
 	result := make([]Assignment, len(slots))
 	for i, j := range picked {
 		c := available[j]
-		result[i] = Assignment{RequiredTags: slots[i].Tags, Key: c.Key, Type: c.resource.Type, Instance: c.resource.Instance, Generation: job.ID("gen"), Cold: c.resource.State == "cold"}
+		variant, _ := selectVariant(slots[i], c)
+		result[i] = Assignment{Variant: variant, RequiredTags: slots[i].Tags, Key: c.Key, Type: c.resource.Type, Instance: c.resource.Instance, Generation: job.ID("gen"), Cold: c.resource.State == "cold"}
 	}
 	return result
 }

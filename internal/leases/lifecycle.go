@@ -14,6 +14,11 @@ import (
 
 func (d *catalog) satisfies(a Assignment, r providers.Resource) bool {
 	tags := d.tags(r)
+	for _, tag := range a.Variant {
+		if !slices.Contains(r.Tags, tag) {
+			return false
+		}
+	}
 	for _, tag := range a.RequiredTags {
 		if !slices.Contains(tags, tag) {
 			return false

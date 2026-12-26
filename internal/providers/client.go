@@ -29,6 +29,7 @@ var ErrDriver = errors.New("provider unavailable")
 var ErrUnsupported = errors.New("operation not supported by provider")
 
 type Resource struct {
+	Variants   [][]string        `json:"variants,omitempty"`
 	ID         string            `json:"id"`
 	Type       string            `json:"type"`
 	Instance   string            `json:"instance"`
@@ -45,10 +46,11 @@ type Description struct {
 }
 
 type Operation struct {
-	ID          string `json:"id"`
-	Generation  string `json:"generation"`
-	Instance    string `json:"instance"`
-	OperationID string `json:"operation-id"`
+	Variant     []string `json:"variant,omitempty"`
+	ID          string   `json:"id"`
+	Generation  string   `json:"generation"`
+	Instance    string   `json:"instance"`
+	OperationID string   `json:"operation-id"`
 }
 
 type Client struct {
@@ -217,6 +219,19 @@ func (c *Client) exchangeLocked(ctx context.Context, method string, params, resu
 func valid(r Resource) bool {
 	if r.ID == "" || r.Type == "" || r.Instance == "" || len(r.ID) > 256 || len(r.Type) > 64 || len(r.Instance) > 256 || len(r.Tags) > 32 {
 		return false
+	}
+	if len(r.Variants) > 128 || len(r.Variants) > 0 && r.State != "cold" {
+		return false
+	}
+	for _, tags := range r.Variants {
+		if len(tags) == 0 || len(tags)+len(r.Tags) > 32 {
+			return false
+		}
+		for _, tag := range tags {
+			if tag == "" || len(tag) > 128 {
+				return false
+			}
+		}
 	}
 	for _, tag := range r.Tags {
 		if len(tag) > 128 {

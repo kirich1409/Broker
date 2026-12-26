@@ -65,7 +65,7 @@ func Server(dir string, observeOnly bool) *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "resource-broker", Version: "0.1.1"},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	b := &bridge{dir, server, make(chan struct{}, 6)}
-	add[struct{}](b, "capabilities", "List configured workloads and resource availability. A snapshot never reserves resources.")
+	add[struct{}](b, "capabilities", "List configured workloads and resource availability. Each cold slot offers a choice of one variant in addition to its common tags. A snapshot never reserves resources.")
 	add[api.StatusParams](b, "status", "Read a job-id or acquire-id (pass exactly one). Does not extend a lease.")
 	add[api.WaitParams](b, "wait", "Wait on one job-id (timeout-ms 1..45000) or acquire-id (1..8000). Prefer 45000 for long builds when idle. A timeout does not cancel it.")
 	if observeOnly {
@@ -75,7 +75,7 @@ func Server(dir string, observeOnly bool) *mcp.Server {
 	add[api.StatusParams](b, "cancel", "Explicitly cancel one job-id or pending acquire-id. A granted lease requires release.")
 	add[api.LogParams](b, "logs", "Read stdout or stderr as base64 from offset, limit 1..65536 bytes.")
 	add[api.ArtifactParams](b, "artifact", "Copy one published artifact by artifact-id into a new absolute destination file on this host.")
-	add[leases.Request](b, "acquire", "Request all resource needs atomically. Each need requires all specified tags. Omit tags to accept any matching resource. Check capabilities first. Use a stable request-id. Wait until offered, then confirm.")
+	add[leases.Request](b, "acquire", "Request all resource needs atomically. Each need requires all specified tags. For Android Emulator use emulator plus tags from one advertised variant, e.g. new and android-36. Omit tags to accept any matching resource. Check capabilities first. Use a stable request-id. Wait until offered, then confirm.")
 	add[api.AcquireID](b, "confirm", "Accept a live offer and prepare all resources. Save the secret lease-id returned only once.")
 	add[api.TokenParams](b, "access", "Read connection details for a valid lease-id. Does not extend TTL.")
 	add[api.RenewParams](b, "renew", "Reset the sliding TTL. Reuse the same request-id when retrying the same renewal.")
