@@ -17,6 +17,11 @@ import (
 // No host SDK, pressure sensor, AVDs or ADB server are used.
 func emulatorBroker(t *testing.T) (string, *exec.Cmd, *api.Client, string) {
 	t.Helper()
+	return emulatorFixture(t, false)
+}
+
+func emulatorFixture(t *testing.T, downloads bool) (string, *exec.Cmd, *api.Client, string) {
+	t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("requires Python 3")
@@ -60,6 +65,7 @@ driver.main()
 echo "$@" > "$ANDROID_HOME/created"
 `)
 	put("emulator/emulator", `#!/bin/sh
+ANDROID_HOME="$(dirname "$0")/.."
 echo "$@" > "$ANDROID_HOME/flags"
 echo "$4" > "$ANDROID_HOME/port"
 echo "$2" > "$ANDROID_HOME/name"
@@ -75,7 +81,35 @@ case "$*" in
  *) exit 1 ;;
 esac
 `)
-	profile := twoSlots + fmt.Sprintf("[providers.vm]\ncommand=%q\nargs=[%q,'--sdk',%q,'--avd-home',%q]\n", python, filepath.Join(sdk, "driver.py"), sdk, sdk)
+	extra := ""
+	if downloads {
+		put("free", "50000")
+		put("android", fmt.Sprintf(`#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "$3" in
+ list)
+ echo "system-images/android-35/google_apis/%s 1.0"
+ echo "system-images/android-35/google_apis/other 1.0"
+ echo "system-images/../../invalid/%s 1.0"
+ ;;
+ install)
+ test "$1" = "--sdk=$ANDROID_HOME"
+ test "$ANDROID_HOME" != "$PWD"
+ echo "$4" >> installs
+ dir="$ANDROID_HOME/$4"
+ mkdir -p "$dir" "$ANDROID_HOME/emulator"
+ touch "$ANDROID_HOME/emulator/redundant"
+ echo bytes > "$dir/system.img"
+ test ! -f fail || exit 1
+ touch "$dir/package.xml"
+ ;;
+ *) exit 1 ;;
+esac
+`, abi, abi))
+		extra = fmt.Sprintf(",'--android',%q", filepath.Join(sdk, "android"))
+	}
+	profile := twoSlots + fmt.Sprintf("[providers.vm]\ncommand=%q\nargs=[%q,'--sdk',%q,'--avd-home',%q%s]\n", python, filepath.Join(sdk, "driver.py"), sdk, sdk, extra)
 	dir := stateDir(t, profile)
 	server := startServer(t, dir)
 	return dir, server, connect(t, dir), sdk
@@ -221,5 +255,68 @@ func TestEmulatorDisk(t *testing.T) {
 	release(t, c, g)
 	if q := acq(t, c, need); q.State != "queued" {
 		t.Fatal(q)
+	}
+}
+
+func TestEmulatorImageCache(t *testing.T) {
+	dir, _, c, sdk := emulatorFixture(t, true)
+	need := leases.Need{Type: "android", Tags: []string{"emulator", "new", "android-35", "google_apis"}}
+	q := acq(t, c, need)
+	waitLease(t, c, q.ID, "offered")
+	installs := filepath.Join(sdk, "installs")
+	if _, err := os.Stat(installs); !os.IsNotExist(err) {
+		t.Fatal("download before confirm")
+	}
+	g := confirm(t, c, q.ID)
+	cache := filepath.Join(dir, "providers", "vm", "image-cache")
+	markers, err := filepath.Glob(filepath.Join(cache, "*", ".broker-image"))
+	if err != nil || len(markers) != 1 {
+		t.Fatal(err, markers)
+	}
+	marker := markers[0]
+	if _, err := os.Stat(filepath.Join(filepath.Dir(marker), "emulator", "redundant")); !os.IsNotExist(err) {
+		t.Fatal("duplicate emulator retained")
+	}
+	release(t, c, g)
+	next := acq(t, c, need)
+	g = confirm(t, c, next.ID)
+	if data, err := os.ReadFile(installs); err != nil || strings.Count(string(data), "\n") != 1 {
+		t.Fatal("expected cache hit", err, string(data))
+	}
+	old := time.Now().Add(-31 * 24 * time.Hour)
+	age := func() {
+		if err := os.Chtimes(marker, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age()
+	release(t, c, g)
+	if info, err := os.Stat(marker); err != nil || !info.ModTime().After(old) {
+		t.Fatal("release did not refresh image age")
+	}
+	age()
+	// The next lease uses the shared SDK. Its release forces fresh discovery.
+	local := leases.Need{Type: "android", Tags: []string{"emulator", "new", "android-36"}}
+	release(t, c, confirm(t, c, acq(t, c, local).ID))
+	if _, err := os.Stat(filepath.Dir(marker)); !os.IsNotExist(err) {
+		t.Fatal("expired image not removed")
+	}
+	if _, err := os.Stat(filepath.Join(sdk, "emulator", "emulator")); err != nil {
+		t.Fatal("shared emulator removed")
+	}
+	if err := os.WriteFile(filepath.Join(sdk, "fail"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	q = acq(t, c, need)
+	var result leases.Grant
+	if err := c.Call("v1.confirm", api.AcquireID{ID: q.ID}, &result); err != nil || result.LeaseID != "" {
+		t.Fatal(err, result.State)
+	}
+	waitLease(t, c, q.ID, "failed")
+	if paths, _ := filepath.Glob(filepath.Join(cache, ".install-*")); len(paths) > 0 {
+		t.Fatal("partial download", paths)
+	}
+	if _, err := os.Stat(filepath.Dir(marker)); !os.IsNotExist(err) {
+		t.Fatal("published incomplete image")
 	}
 }

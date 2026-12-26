@@ -13,7 +13,8 @@ import subprocess
 import sys
 import time
 
-from android_adb import Device, digest
+from android_adb import Device
+from android_images import Images
 
 
 def write(path, data):
@@ -124,14 +125,25 @@ class Pool:
             raise ValueError("invalid emulator budget")
         self.abi = {"arm64": "arm64-v8a", "x86_64": "x86_64"}[platform.machine()]
         self.children = []
+        self.images = None
 
     def records(self):
         return {p.stem: json.loads(p.read_text()) for p in self.root.glob("vm-*.json")}
 
-    def options(self):
+    def spare(self, records):
+        return shutil.disk_usage(self.root).free - self.reserve - (1 + len(records)) * self.per_slot
+
+    def options(self, records):
         if not all(os.access(x, os.X_OK) for x in (self.adb, self.emulator, self.manager)):
             return {}
-        return catalog(self.sdk, self.avds, self.abi)
+        options = catalog(self.sdk, self.avds, self.abi)
+        if self.images:
+            try:
+                for variant in self.images.variants(options, self.spare(records)):
+                    options[variant] = None
+            except OSError:
+                pass
+        return options
 
     def inspect(self, record):
         item = dict(id=record["id"], type="android", tags=["emulator", *record["variant"]],
@@ -175,7 +187,12 @@ class Pool:
         self.reap(records)
         with ThreadPoolExecutor() as threads:
             items = list(threads.map(self.inspect, records.values()))
-        variants = list(self.options())[:128]
+        if self.images:
+            try:
+                self.images.collect(records)
+            except OSError:
+                pass
+        variants = list(self.options(records))[:128]
         free = self.capacity() - len(records)
         if not normal_pressure():
             free = 0
@@ -201,7 +218,7 @@ class Pool:
         if (params["instance"] != slot or slot not in self.slots or
                 len(records) >= self.capacity() or not normal_pressure()):
             raise ValueError()
-        model = self.options()[variant]
+        model = self.options(records)[variant]
         number = port()
         name = "broker_" + generation
         record = dict(id=slot, generation=generation, instance=slot, name=name,
@@ -210,9 +227,15 @@ class Pool:
         write(path, record)
         directory = self.root / generation
         directory.mkdir(mode=0o700)
-        env = dict(os.environ, ANDROID_AVD_HOME=str(directory), ANDROID_HOME=str(self.sdk))
+        sdk = self.sdk
+        if variant[-1] == "on-demand":
+            sdk = self.images.ensure(variant[:3], self.spare(records))
+            if len(records) >= self.capacity() or not normal_pressure():
+                raise ValueError()
+        env = dict(os.environ, ANDROID_AVD_HOME=str(directory), ANDROID_HOME=str(sdk),
+                   ANDROID_SDK_ROOT=str(sdk))
         package = ";".join(["system-images", *variant[:3]])
-        command = [self.manager, "create", "avd", "-n", name, "-k", package]
+        command = [str(sdk / "cmdline-tools/latest/bin/avdmanager"), "create", "avd", "-n", name, "-k", package]
         if model:
             command.extend(["-d", model])
         subprocess.run(command, env=env, input=b"no\n", stdout=subprocess.DEVNULL,
@@ -255,6 +278,10 @@ class Pool:
                     directory.rename(retired)
             if retired.exists():
                 shutil.rmtree(retired)
+            if self.images and record["variant"][-1] == "on-demand":
+                for parts, folder, _ in self.images.entries():
+                    if parts == tuple(record["variant"][:3]):
+                        (folder / ".broker-image").touch()
             (self.root / (slot + ".json")).unlink()
         return dict(generation=generation, clean=True)
 
@@ -282,11 +309,17 @@ def main():
     parser.add_argument("--budget", type=int, default=4096)
     parser.add_argument("--disk-reserve-mib", type=int, default=10240)
     parser.add_argument("--disk-per-slot-mib", type=int, default=4096)
+    parser.add_argument("--android", help="enable on-demand images with this Android CLI")
+    parser.add_argument("--image-days", type=int, default=30)
+    parser.add_argument("--image-space-mib", type=int, default=16384)
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
     pool = Pool(Path(os.environ["BROKER_PROVIDER_DIR"]), Path(args.sdk).resolve(),
                 Path(args.avd_home).expanduser(), args.ram, args.budget, args.overhead, args.timeout,
                 args.disk_reserve_mib, args.disk_per_slot_mib)
+    if args.android:
+        pool.images = Images(pool.root, pool.sdk, pool.abi, args.android,
+                             args.image_days, args.image_space_mib)
     for line in sys.stdin:
         reply = dict(jsonrpc="2.0", id=None)
         try:

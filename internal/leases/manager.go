@@ -139,9 +139,14 @@ func (m *Manager) discover() {
 
 // Driver calls never hold the scheduling lock. Discard old list responses
 // when a newer operation completed on the same driver.
-func (m *Manager) refresh() {
+func (m *Manager) refresh() { m.refreshDrivers(false) }
+
+func (m *Manager) refreshDrivers(hourly bool) {
 	var wg sync.WaitGroup
 	for name, d := range m.drivers {
+		if hourly && !d.config.HourlyList {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
