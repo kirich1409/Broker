@@ -61,6 +61,7 @@ func validTags(tags []string) bool {
 }
 
 type Provider struct {
+	HourlyList   bool                `toml:"hourly-list,omitempty"`
 	Tags         []string            `toml:"tags,omitempty"`
 	ResourceTags map[string][]string `toml:"resource-tags,omitempty"`
 	Command      string              `toml:"command"`

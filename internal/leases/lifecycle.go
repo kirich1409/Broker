@@ -328,11 +328,19 @@ func (m *Manager) restore(records []Record) error {
 	return nil
 }
 
-// An idle broker has no lease polling timer. Discovery refresh only runs
-// while there are pending requests or grants that require identity checks.
+// Only explicitly opted-in providers need an idle maintenance tick.
 func (m *Manager) loop() {
 	defer m.wg.Done()
 	var refresh <-chan struct{}
+	var maintenance <-chan time.Time
+	for _, d := range m.drivers {
+		if d.config.HourlyList {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			maintenance = ticker.C
+			break
+		}
+	}
 	var retry time.Time
 	for {
 		m.mu.Lock()
@@ -407,6 +415,13 @@ func (m *Manager) loop() {
 			}
 			return
 		case <-m.wake:
+		case <-maintenance:
+			if refresh == nil && !active && !queued {
+				done := make(chan struct{})
+				refresh = done
+				m.wg.Add(1)
+				go func() { defer m.wg.Done(); m.refreshDrivers(true); close(done) }()
+			}
 		case <-tick:
 		case <-refresh:
 			refresh = nil
