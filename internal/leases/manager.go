@@ -243,7 +243,7 @@ func (m *Manager) inventory() ([]candidate, []Capacity) {
 			} else if state == "free" || state == "cold" {
 				candidates = append(candidates, candidate{key, r})
 			}
-			counts = append(counts, Capacity{Provider: name, Online: d.online, Type: r.Type, Tags: r.Tags, Variants: r.Variants, State: state})
+			counts = append(counts, Capacity{Provider: name, Online: d.online, Type: r.Type, Tags: r.Tags, Variants: r.Variants, Choices: r.Choices, State: state})
 		}
 	}
 	// Prefer already available resources without changing FIFO request order.

@@ -29,14 +29,15 @@ var ErrDriver = errors.New("provider unavailable")
 var ErrUnsupported = errors.New("operation not supported by provider")
 
 type Resource struct {
-	Variants   [][]string        `json:"variants,omitempty"`
-	ID         string            `json:"id"`
-	Type       string            `json:"type"`
-	Instance   string            `json:"instance"`
-	Tags       []string          `json:"tags"`
-	State      string            `json:"state"`
-	Generation string            `json:"generation,omitempty"`
-	Connection map[string]string `json:"connection,omitempty"`
+	Variants   [][]string          `json:"variants,omitempty"`
+	Choices    map[string][]string `json:"choices,omitempty"`
+	ID         string              `json:"id"`
+	Type       string              `json:"type"`
+	Instance   string              `json:"instance"`
+	Tags       []string            `json:"tags"`
+	State      string              `json:"state"`
+	Generation string              `json:"generation,omitempty"`
+	Connection map[string]string   `json:"connection,omitempty"`
 }
 
 type Description struct {
@@ -223,7 +224,23 @@ func valid(r Resource) bool {
 	if len(r.Variants) > 128 || len(r.Variants) > 0 && r.State != "cold" {
 		return false
 	}
+	if len(r.Choices) > 32 || len(r.Choices) > 0 && len(r.Variants) == 0 {
+		return false
+	}
+	for key, options := range r.Choices {
+		if key == "" || len(key) > 128 || len(options) == 0 || len(options) > 128 {
+			return false
+		}
+		for _, tag := range options {
+			if tag == "" || len(tag) > 128 {
+				return false
+			}
+		}
+	}
 	for _, tags := range r.Variants {
+		if len(r.Choices) > 0 && len(tags)+len(r.Tags) >= 32 {
+			return false
+		}
 		if len(tags) == 0 || len(tags)+len(r.Tags) > 32 {
 			return false
 		}
