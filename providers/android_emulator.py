@@ -43,6 +43,38 @@ def normal_pressure():
         return False
 
 
+def image_group(flavor):
+    if flavor in {"default", "google_apis", "google_apis_playstore", "google_apis_ps16k",
+                  "google_apis_playstore_ps16k", "google_atd", "aosp_atd"}:
+        return "mobile"
+    if flavor in {"google_apis_tablet", "google_apis_playstore_tablet"}:
+        return "tablet"
+    if flavor in {"google-tv", "google-tv-ps16k", "android-tv"}:
+        return "tv"
+    if flavor.startswith("android-wear"):
+        return "watch"
+    if flavor == "android-desktop":
+        return "desktop"
+    return None
+
+
+def model_groups(model):
+    if model.startswith("wearos_"):
+        return ("watch",)
+    if model.startswith("tv_"):
+        return ("tv",)
+    if model.startswith("desktop_"):
+        return ("desktop",)
+    if (model.endswith("_tablet") or "(Tablet)" in model or
+            model in {"pixel_c", "Nexus 7", "Nexus 7 2013", "Nexus 9", "Nexus 10"}):
+        return ("mobile", "tablet")
+    if (model.startswith(("pixel", "Nexus ", "foldable_")) or model.endswith("_phone") or
+            model in {"Galaxy Nexus", "resizable", "Custom Smartphone"} or
+            re.match(r"[0-9.]+in ", model)):
+        return ("mobile",)
+    return ()
+
+
 def catalog(sdk, avds, abi, images_cache=None, free=0):
     # Only use a template's public hardware preset and system image. Never
     # copy its disk, snapshots, arbitrary config paths or launch options.
@@ -78,8 +110,15 @@ def catalog(sdk, avds, abi, images_cache=None, free=0):
     options.update(dict.fromkeys(managed.values()))
     # Keep a template selectable after expiry without triggering a download
     # for a generic request when another local image is available.
-    return dict(sorted(options.items(), key=lambda item:
-                       item[0][-1] == "on-demand" and item[0][:3] not in cached))
+    result = {}
+    for tags, model in options.items():
+        group = image_group(tags[1]) if tags[3] == "new" else None
+        if group:
+            tags = (*tags, group)
+        if "on-demand" not in tags or tags[:3] in cached:
+            tags = (*tags, "local")
+        result[tags] = model
+    return dict(sorted(result.items(), key=lambda item: "local" not in item[0]))
 
 
 def properties(path):
@@ -138,6 +177,29 @@ class Pool:
         self.abi = {"arm64": "arm64-v8a", "x86_64": "x86_64"}[platform.machine()]
         self.children = []
         self.images = None
+        self.models = {}
+        self.refresh_models = 0
+
+    def choices(self, variants):
+        if not variants:
+            return {}
+        if time.monotonic() >= self.refresh_models:
+            self.refresh_models = time.monotonic() + 30
+            self.models = {}
+            try:
+                output = subprocess.check_output(
+                    [self.manager, "list", "device", "-c"], text=True, timeout=1.5,
+                    stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    env=dict(os.environ, ANDROID_HOME=str(self.sdk), ANDROID_SDK_ROOT=str(self.sdk)))
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return {}
+            for model in sorted(set(output.splitlines())):
+                if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_ .()-]{0,99}", model):
+                    for key in model_groups(model):
+                        self.models.setdefault(key, []).append("model:" + model)
+            self.refresh_models = time.monotonic() + 600
+        return {key: values[:128] for key, values in self.models.items()
+                if any(key in tags for tags in variants)}
 
     def records(self):
         return {p.stem: json.loads(p.read_text()) for p in self.root.glob("vm-*.json")}
@@ -193,8 +255,6 @@ class Pool:
     def inventory(self):
         records = self.records()
         self.reap(records)
-        with ThreadPoolExecutor() as threads:
-            items = list(threads.map(self.inspect, records.values()))
         if self.images:
             try:
                 self.images.collect(records)
@@ -202,6 +262,11 @@ class Pool:
                 pass
         variants = list(self.options(records))[:128]
         free = self.capacity() - len(records)
+        # Keep SDK discovery and ADB probes within the same list deadline.
+        with ThreadPoolExecutor() as threads:
+            inspections = threads.map(self.inspect, records.values())
+            choices = self.choices(variants) if free > 0 else {}
+            items = list(inspections)
         if not normal_pressure():
             free = 0
         for slot in self.slots:
@@ -210,7 +275,7 @@ class Pool:
             item = dict(id=slot, type="android", tags=["emulator"], state="unavailable",
                         instance=slot)
             if variants and free > 0:
-                item.update(state="cold", variants=variants)
+                item.update(state="cold", variants=variants, choices=choices)
                 free -= 1
             items.append(item)
         return dict(resources=items)
@@ -226,7 +291,16 @@ class Pool:
         if (params["instance"] != slot or slot not in self.slots or
                 len(records) >= self.capacity() or not normal_pressure()):
             raise ValueError()
-        model = self.options(records)[variant]
+        options = self.options(records)
+        base = variant[:-1] if variant and variant[-1].startswith("model:") else variant
+        # A concurrent lease may have populated the cache since the offer.
+        if base not in options and (*base, "local") in options:
+            base = (*base, "local")
+        model = options[base]
+        if variant[-1].startswith("model:"):
+            if not any(variant[-1] in values for values in self.choices([base]).values()):
+                raise ValueError()
+            model = variant[-1][len("model:"):]
         number = port()
         name = "broker_" + generation
         record = dict(id=slot, generation=generation, instance=slot, name=name,
@@ -236,7 +310,7 @@ class Pool:
         directory = self.root / generation
         directory.mkdir(mode=0o700)
         sdk = self.sdk
-        if variant[-1] == "on-demand":
+        if "on-demand" in variant:
             sdk = self.images.ensure(variant[:3], self.spare(records))
             if len(records) >= self.capacity() or not normal_pressure():
                 raise ValueError()
@@ -286,7 +360,7 @@ class Pool:
                     directory.rename(retired)
             if retired.exists():
                 shutil.rmtree(retired)
-            if self.images and record["variant"][-1] == "on-demand":
+            if self.images and "on-demand" in record["variant"]:
                 for parts, folder, _ in self.images.entries():
                     if parts == tuple(record["variant"][:3]):
                         (folder / ".broker-image").touch()

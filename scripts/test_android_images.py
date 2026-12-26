@@ -50,13 +50,13 @@ class ImagePolicy(unittest.TestCase):
         self.assertEqual(sdk.joinpath("system-images", *self.parts, "system.img").stat().st_ino, inode)
         def options():
             return catalog(self.images.sdk, avds, self.parts[2], self.images, self.images.space)
-        self.assertEqual(options()[variant], "pixel_7")
+        self.assertEqual(options()[(*variant, "local")], "pixel_7")
         old = time.time() - 31 * DAY
         os.utime(sdk / ".broker-image", (old, old))
         self.images.collect({})
         self.assertFalse(sdk.exists())
         self.assertEqual(options()[variant], "pixel_7")
-        self.assertIn((*self.parts, "new", "on-demand"), options())
+        self.assertIn((*self.parts, "new", "on-demand", "mobile"), options())
 
     def test_adopt_validates_entire_batch(self):
         source = self.installed()

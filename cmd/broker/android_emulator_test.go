@@ -62,6 +62,10 @@ driver.shutil.disk_usage = lambda root: Usage()
 driver.main()
 `, drivers))
 	put("cmdline-tools/latest/bin/avdmanager", `#!/bin/sh
+if [ "$*" = "list device -c" ]; then
+ printf '%s\n' pixel_7 pixel_6 wearos_square
+ exit 0
+fi
 echo "$@" > "$ANDROID_HOME/created"
 `)
 	put("emulator/emulator", `#!/bin/sh
@@ -120,7 +124,7 @@ esac
 func TestEmulatorVariants(t *testing.T) {
 	dir, server, c, sdk := emulatorBroker(t)
 	request := func(tags ...string) leases.Status { return acq(t, c, leases.Need{Type: "android", Tags: tags}) }
-	for _, tags := range [][]string{{"android-36", "avd:test"}, {"physical"}, {"android-33", "android-36"}} {
+	for _, tags := range [][]string{{"android-36", "avd:test"}, {"physical"}, {"model:missing"}, {"model:wearos_square"}, {"model:pixel_7", "avd:test"}, {"model:pixel_6", "model:pixel_7"}, {"android-33", "android-36"}} {
 		q := request(tags...)
 		if q.State != "queued" {
 			t.Fatal(q)
@@ -158,10 +162,13 @@ func TestEmulatorVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitLease(t, c, next.ID, "interrupted")
-	next = request("new", "android-36")
+	next = request("new", "android-36", "local", "model:pixel_6")
 	release(t, c, g)
 	waitLease(t, c, next.ID, "offered")
 	release(t, c, confirm(t, c, next.ID))
+	if data, err := os.ReadFile(filepath.Join(sdk, "created")); err != nil || !strings.Contains(string(data), "-d pixel_6") {
+		t.Fatal(err, string(data))
+	}
 	checkEmptyVM(t, dir)
 }
 
@@ -283,7 +290,7 @@ func TestEmulatorImageCache(t *testing.T) {
 		t.Fatal("duplicate emulator retained")
 	}
 	release(t, c, g)
-	next := acq(t, c, need)
+	next := acq(t, c, leases.Need{Type: "android", Tags: []string{"emulator", "android-35", "local", "model:pixel_6"}})
 	g = confirm(t, c, next.ID)
 	if data, err := os.ReadFile(installs); err != nil || strings.Count(string(data), "\n") != 1 {
 		t.Fatal("expected cache hit", err, string(data))

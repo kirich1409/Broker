@@ -126,12 +126,13 @@ type Repository interface {
 }
 
 type Capacity struct {
-	Variants [][]string `json:"variants,omitempty"`
-	Provider string     `json:"provider"`
-	Online   bool       `json:"online"`
-	Type     string     `json:"type,omitempty"`
-	Tags     []string   `json:"tags,omitempty"`
-	State    string     `json:"state"`
+	Variants [][]string          `json:"variants,omitempty"`
+	Choices  map[string][]string `json:"choices,omitempty"`
+	Provider string              `json:"provider"`
+	Online   bool                `json:"online"`
+	Type     string              `json:"type,omitempty"`
+	Tags     []string            `json:"tags,omitempty"`
+	State    string              `json:"state"`
 }
 
 type Snapshot struct {
@@ -149,20 +150,29 @@ func selectVariant(n Need, c candidate) ([]string, bool) {
 	if n.Provider != "" && c.Provider != n.Provider || c.resource.Type != n.Type {
 		return nil, false
 	}
-	fits := func(extra []string) bool {
+	// A variant can take one additional tag from its advertised choices.
+	fit := func(v []string) ([]string, bool) {
+		choice := ""
 		for _, tag := range n.Tags {
-			if !slices.Contains(c.resource.Tags, tag) && !slices.Contains(extra, tag) {
-				return false
+			if slices.Contains(c.resource.Tags, tag) || slices.Contains(v, tag) {
+				continue
 			}
+			if choice != "" || !slices.ContainsFunc(v, func(key string) bool { return slices.Contains(c.resource.Choices[key], tag) }) {
+				return nil, false
+			}
+			choice = tag
 		}
-		return true
+		if choice != "" {
+			return append(slices.Clone(v), choice), true
+		}
+		return v, true
 	}
 	if len(c.resource.Variants) == 0 {
-		return nil, fits(nil)
+		return fit(nil)
 	}
 	for _, v := range c.resource.Variants {
-		if fits(v) {
-			return v, true
+		if selected, ok := fit(v); ok {
+			return selected, true
 		}
 	}
 	return nil, false
