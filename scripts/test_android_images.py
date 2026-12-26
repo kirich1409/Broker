@@ -9,6 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from android_images import DAY, Images, image_key
+from android_emulator import catalog
 
 
 class ImagePolicy(unittest.TestCase):
@@ -22,6 +23,51 @@ class ImagePolicy(unittest.TestCase):
         self.images.index.write_text(json.dumps(["system-images/" + "/".join(self.parts),
                                                 "system-images/../../bad/arm64-v8a",
                                                 "system-images/android-35/google_apis/x86_64"]))
+
+    def installed(self):
+        sdk = self.images.sdk
+        tool = sdk / "cmdline-tools/latest/bin/avdmanager"
+        tool.parent.mkdir(parents=True)
+        tool.touch()
+        source = sdk.joinpath("system-images", *self.parts)
+        source.mkdir(parents=True)
+        (source / "package.xml").touch()
+        (source / "system.img").write_bytes(b"image")
+        return source
+
+    def test_adopt_template_and_expiry(self):
+        source = self.installed()
+        avds = self.root / "profiles"
+        avds.mkdir()
+        (avds / "test.ini").write_text("path=" + str(avds))
+        (avds / "config.ini").write_text("hw.device.name=pixel_7\nimage.sysdir.1=system-images/" +
+                                         "/".join(self.parts) + "/\n")
+        variant = (*self.parts, "avd:test", "on-demand")
+        inode = (source / "system.img").stat().st_ino
+        self.images.adopt([self.parts], {self.parts})
+        self.assertFalse(source.exists())
+        sdk = self.images.ensure(self.parts, 0)
+        self.assertEqual(sdk.joinpath("system-images", *self.parts, "system.img").stat().st_ino, inode)
+        def options():
+            return catalog(self.images.sdk, avds, self.parts[2], self.images, self.images.space)
+        self.assertEqual(options()[variant], "pixel_7")
+        old = time.time() - 31 * DAY
+        os.utime(sdk / ".broker-image", (old, old))
+        self.images.collect({})
+        self.assertFalse(sdk.exists())
+        self.assertEqual(options()[variant], "pixel_7")
+        self.assertIn((*self.parts, "new", "on-demand"), options())
+
+    def test_adopt_validates_entire_batch(self):
+        source = self.installed()
+        with self.assertRaises(ValueError):
+            self.images.adopt([self.parts, ("android-33", *self.parts[1:])], {self.parts})
+        self.assertTrue(source.exists())
+        self.assertFalse(self.target.exists())
+        (source / "link").symlink_to(self.root)
+        with self.assertRaises(ValueError):
+            self.images.adopt([self.parts], {self.parts})
+        self.assertTrue(source.exists())
 
     def test_expired_active_and_unowned(self):
         self.target.mkdir()

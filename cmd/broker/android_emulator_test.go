@@ -84,6 +84,8 @@ esac
 	extra := ""
 	if downloads {
 		put("free", "50000")
+		put("remote.ini", "path="+filepath.Join(sdk, "remote.avd")+"\n")
+		put("remote.avd/config.ini", "hw.device.name=pixel_7\nimage.sysdir.1=system-images/android-35/google_apis/"+abi+"/\n")
 		put("android", fmt.Sprintf(`#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
@@ -260,7 +262,7 @@ func TestEmulatorDisk(t *testing.T) {
 
 func TestEmulatorImageCache(t *testing.T) {
 	dir, _, c, sdk := emulatorFixture(t, true)
-	need := leases.Need{Type: "android", Tags: []string{"emulator", "new", "android-35", "google_apis"}}
+	need := leases.Need{Type: "android", Tags: []string{"emulator", "avd:remote", "android-35", "google_apis"}}
 	q := acq(t, c, need)
 	waitLease(t, c, q.ID, "offered")
 	installs := filepath.Join(sdk, "installs")
@@ -274,6 +276,9 @@ func TestEmulatorImageCache(t *testing.T) {
 		t.Fatal(err, markers)
 	}
 	marker := markers[0]
+	if data, err := os.ReadFile(filepath.Join(filepath.Dir(marker), "created")); err != nil || !strings.Contains(string(data), "-d pixel_7") {
+		t.Fatal("template model lost", err)
+	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(marker), "emulator", "redundant")); !os.IsNotExist(err) {
 		t.Fatal("duplicate emulator retained")
 	}
@@ -318,5 +323,13 @@ func TestEmulatorImageCache(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Dir(marker)); !os.IsNotExist(err) {
 		t.Fatal("published incomplete image")
+	}
+	if err := os.Remove(filepath.Join(sdk, "fail")); err != nil {
+		t.Fatal(err)
+	}
+	q = acq(t, c, need)
+	release(t, c, confirm(t, c, q.ID))
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("template did not reinstall expired image", err)
 	}
 }

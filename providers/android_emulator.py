@@ -43,7 +43,7 @@ def normal_pressure():
         return False
 
 
-def catalog(sdk, avds, abi):
+def catalog(sdk, avds, abi, images_cache=None, free=0):
     # Only use a template's public hardware preset and system image. Never
     # copy its disk, snapshots, arbitrary config paths or launch options.
     images = {}
@@ -54,20 +54,32 @@ def catalog(sdk, avds, abi):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", flavor):
             continue
         images[img.parent.relative_to(sdk).as_posix()] = [target, flavor, arch]
+    installed = {(*parts, "new"): None for parts in images.values()}
+    managed = {}
+    cached = images_cache.cached() if images_cache else set()
+    if images_cache:
+        for variant in images_cache.variants(installed, free, cached):
+            managed["system-images/" + "/".join(variant[:3])] = variant
     options = {}
     for ini in sorted(avds.glob("*.ini")):
         try:
             path = Path(properties(ini)["path"])
             cfg = properties(path / "config.ini")
-            image = images[cfg["image.sysdir.1"].strip("/")]
+            package = cfg["image.sysdir.1"].strip("/")
+            variant = managed.get(package)
+            image = variant[:3] if variant else tuple(images[package])
             model = cfg["hw.device.name"]
             if re.fullmatch(r"[\w.-]{1,80}", model) and re.fullmatch(r"[\w.-]{1,80}", ini.stem):
-                options[tuple(image + ["avd:" + ini.stem])] = model
+                tags = (*image, "avd:" + ini.stem)
+                options[(*tags, "on-demand") if variant else tags] = model
         except (OSError, KeyError, ValueError):
             continue
-    for image in images.values():
-        options[tuple(image + ["new"])] = None
-    return options
+    options.update(installed)
+    options.update(dict.fromkeys(managed.values()))
+    # Keep a template selectable after expiry without triggering a download
+    # for a generic request when another local image is available.
+    return dict(sorted(options.items(), key=lambda item:
+                       item[0][-1] == "on-demand" and item[0][:3] not in cached))
 
 
 def properties(path):
@@ -136,14 +148,10 @@ class Pool:
     def options(self, records):
         if not all(os.access(x, os.X_OK) for x in (self.adb, self.emulator, self.manager)):
             return {}
-        options = catalog(self.sdk, self.avds, self.abi)
-        if self.images:
-            try:
-                for variant in self.images.variants(options, self.spare(records)):
-                    options[variant] = None
-            except OSError:
-                pass
-        return options
+        try:
+            return catalog(self.sdk, self.avds, self.abi, self.images, self.spare(records))
+        except OSError:
+            return catalog(self.sdk, self.avds, self.abi)
 
     def inspect(self, record):
         item = dict(id=record["id"], type="android", tags=["emulator", *record["variant"]],
