@@ -25,6 +25,14 @@ def write(path, data):
     tmp.replace(path)
 
 
+def disk_slots(root, reserve, per_slot):
+    try:
+        free = shutil.disk_usage(root).free
+    except OSError:
+        return 0
+    return max(0, (free - reserve) // per_slot)
+
+
 def normal_pressure():
     try:
         return subprocess.check_output(
@@ -102,9 +110,12 @@ def supervise(directory, lock, command):
 
 
 class Pool:
-    def __init__(self, root, sdk, avds, ram, budget, overhead, timeout):
+    def __init__(self, root, sdk, avds, ram, budget, overhead, timeout, reserve, per_slot):
         self.root, self.sdk, self.avds = root, sdk, avds
         self.ram, self.timeout = ram, timeout
+        if reserve < 0 or per_slot <= 0:
+            raise ValueError("invalid disk budget")
+        self.reserve, self.per_slot = reserve << 20, per_slot << 20
         self.adb = str(sdk / "platform-tools/adb")
         self.emulator = str(sdk / "emulator/emulator")
         self.manager = str(sdk / "cmdline-tools/latest/bin/avdmanager")
@@ -142,12 +153,30 @@ class Pool:
                         connection=dict(address=serial, ANDROID_SERIAL=serial, transport_id=transport))
         return item
 
+    def capacity(self):
+        # Leave room for further writes by each running guest too.
+        return min(len(self.slots), disk_slots(self.root, self.reserve, self.per_slot))
+
+    def reap(self, records):
+        # Only resume a verified release. Never infer ownership from age,
+        # missing ADB transports or a PID. A live generation is off limits.
+        held = {record["generation"] for record in records.values()}
+        for path in self.root.glob(".retired-gen_*"):
+            generation = path.name.removeprefix(".retired-")
+            if (re.fullmatch(r"gen_[0-9a-f]{32}", generation) and
+                    generation not in held and path.is_dir() and not path.is_symlink()):
+                try:
+                    shutil.rmtree(path)
+                except OSError:
+                    pass  # Retry at next discovery. Volume usage still counts.
+
     def inventory(self):
         records = self.records()
+        self.reap(records)
         with ThreadPoolExecutor() as threads:
             items = list(threads.map(self.inspect, records.values()))
         variants = list(self.options())[:128]
-        free = len(self.slots) - len(records)
+        free = self.capacity() - len(records)
         if not normal_pressure():
             free = 0
         for slot in self.slots:
@@ -170,7 +199,7 @@ class Pool:
                 raise ValueError()
             return self.inspect(record)
         if (params["instance"] != slot or slot not in self.slots or
-                len(records) >= len(self.slots) or not normal_pressure()):
+                len(records) >= self.capacity() or not normal_pressure()):
             raise ValueError()
         model = self.options()[variant]
         number = port()
@@ -188,7 +217,7 @@ class Pool:
             command.extend(["-d", model])
         subprocess.run(command, env=env, input=b"no\n", stdout=subprocess.DEVNULL,
                        check=True, timeout=40)
-        if not normal_pressure():
+        if len(records) >= self.capacity() or not normal_pressure():
             raise ValueError()
         with (directory / "lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -216,13 +245,16 @@ class Pool:
             if params["instance"] not in (slot, record.get("boot")):
                 raise ValueError()
             directory = self.root / generation
+            retired = self.root / (".retired-" + generation)
             if directory.exists():
                 (directory / "stop").touch()
                 with (directory / "lock").open("a") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX)
                     if (directory / "started").exists() and not (directory / "done").exists():
                         raise ValueError()  # Uncertain ownership after supervisor failure.
-                    shutil.rmtree(directory)
+                    directory.rename(retired)
+            if retired.exists():
+                shutil.rmtree(retired)
             (self.root / (slot + ".json")).unlink()
         return dict(generation=generation, clean=True)
 
@@ -248,10 +280,13 @@ def main():
     parser.add_argument("--ram", type=int, default=2048)
     parser.add_argument("--overhead", type=int, default=2048)
     parser.add_argument("--budget", type=int, default=4096)
+    parser.add_argument("--disk-reserve-mib", type=int, default=10240)
+    parser.add_argument("--disk-per-slot-mib", type=int, default=4096)
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
     pool = Pool(Path(os.environ["BROKER_PROVIDER_DIR"]), Path(args.sdk).resolve(),
-                Path(args.avd_home).expanduser(), args.ram, args.budget, args.overhead, args.timeout)
+                Path(args.avd_home).expanduser(), args.ram, args.budget, args.overhead, args.timeout,
+                args.disk_reserve_mib, args.disk_per_slot_mib)
     for line in sys.stdin:
         reply = dict(jsonrpc="2.0", id=None)
         try:
