@@ -15,6 +15,15 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "_exec" {
 		os.Exit(Gate(os.Args[2:]))
 	}
+	if len(os.Args) == 2 && os.Args[1] == "_detached_child" {
+		// Keep the process tree independent of system interpreter launchers.
+		cmd := exec.Command("/bin/sleep", "2")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Run(); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 

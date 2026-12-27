@@ -327,6 +327,7 @@ function showDialog(title,html) {
 const list = fields => `<dl>${fields.map(([name,value])=>`<dt>${esc(name)}</dt><dd>${value}</dd>`).join('')}</dl>`
 async function detail(id) {
   const j=await api('jobs/'+encodeURIComponent(id))
+  const memory=j['group-memory']
   const fields=[
     ['Идентификатор',`<code>${esc(id)}</code>`],['Общая задача',esc(j['task-id']||'—')],
     ['Статус',badge(j.state)],['Причина',esc(reason(j.reason)||'—')],['Команда',esc(j.tool)],
@@ -338,6 +339,19 @@ async function detail(id) {
     ['Код завершения',j['exit-code']??'—'],['Сигнал',j.signal??'—'],
     ['Очистка ожидается',j['cleanup-pending']?'Да':'Нет']
   ]
+  if(memory) {
+    const coverage=memory.quality==='sampled'?'По выборке':memory.quality==='partial'?'Неполные данные':'Нет данных'
+    fields.push(
+      ['Пик памяти группы',size(memory['peak-footprint-bytes'])],
+      ['Покрытие',coverage],
+      ['Замеры',`Учтено ${num(memory.samples)}, пропущено ${num(memory.missed)}`]
+    )
+    if(memory.samples) fields.push(['Процессов на пике',num(memory['processes-at-peak'])])
+    fields.push(['Общие процессы',memory['shared-attribution']==='ambiguous'?'Связь неоднозначна':'Связь неизвестна'])
+    if(memory['unattributed-peak-bytes']!=null) fields.push(
+      ['Отдельный пик вне расчёта',`${size(memory['unattributed-peak-bytes'])} · процессов ${num(memory['unattributed-processes-at-peak'])}`]
+    )
+  }
   showDialog('Сведения о задаче',`<div class="stack">${list(fields)}
     <div class="between"><button id="copy">${icon('copy')} Скопировать ID</button>
     <button class="primary" data-close>Закрыть</button></div></div>`)

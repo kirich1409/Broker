@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -129,5 +130,56 @@ func TestOpenFutureDatabaseIsReadOnly(t *testing.T) {
 	files, err := os.ReadDir(dir)
 	if err != nil || len(files) != 1 {
 		t.Fatalf("unexpected files: %v %v", files, err)
+	}
+}
+
+func TestGroupMemoryUpgradeAndHistory(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite3", filepath.Join(dir, "broker.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(schema + queueSchema + leaseSchema + leaseEventsSchema + `
+ INSERT INTO jobs(job_id,request_id,request_digest,workload,pool,tool,cwd,state,
+ accepted_at_ms,started_at_ms,finished_at_ms,released_at_ms,pid,pgid,process_start_us,exit_code,peak_rss_bytes)
+ VALUES('old','a',zeroblob(32),'video','compute','x','/r','succeeded',100,110,210,210,7,7,1,0,8192)`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	old, err := s.Status("old")
+	if err != nil || old.GroupMemory != nil || old.PeakRSS == nil || *old.PeakRSS != 8192 || old.Scope != "process" {
+		t.Fatal(old, err)
+	}
+	req := job.SubmitRequest{RequestID: "b", Workload: "video", Root: dir, CWD: dir, Argv: []string{"x"}}
+	r, err := s.Enqueue(req, make([]byte, 32), scheduler.Claim{Pool: "compute"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Reserve(r.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Start(r.ID, job.ProcessIdentity{PID: 7, PGID: 7, StartUS: 500}); err != nil {
+		t.Fatal(err)
+	}
+	rss, peak, excluded, at := int64(400), int64(800), int64(100), time.Now().UnixMilli()
+	memory := &job.GroupMemory{PeakFootprint: &peak, Processes: 2, PeakAt: &at, Samples: 3, Missed: 1,
+		Quality: "partial", Shared: "ambiguous", Unattributed: &excluded, Excluded: 1}
+	code := 0
+	if err = s.Finish(r.ID, job.Succeeded, job.Outcome{ExitCode: &code, PeakRSS: &rss, GroupMemory: memory}, nil, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.Jobs(t.Context(), Filter{})
+	if err != nil || len(page.Jobs) != 1 {
+		t.Fatal(page, err)
+	}
+	got := page.Jobs[0]
+	if got.ID != r.ID || got.Scope != "process" || got.PeakRSS == nil || *got.PeakRSS != rss || !reflect.DeepEqual(got.GroupMemory, memory) {
+		t.Fatal(got, got.GroupMemory)
 	}
 }
