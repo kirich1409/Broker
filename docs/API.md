@@ -121,7 +121,7 @@ SELECT acquire_id, offered-queued AS wait_ms, releasing-granted AS lease_ms,
        released-releasing AS cleanup_ms FROM steps;
 ```
 
-### Нагрузка Mac в `v1.overview`
+### Давление памяти и swap на Mac в `v1.overview`
 
 Координатор хранит в памяти последний замер `host`. До первой выборки поля может не быть. Обновление каждые 5 секунд не меняет `revision` и не будит `v1.watch`. Для графика опрашивайте обзор отдельно. Сбор не влияет на выдачу слотов и устройств.
 
@@ -132,7 +132,5 @@ SELECT acquire_id, offered-queued AS wait_ms, releasing-granted AS lease_ms,
 | `quality` | `complete` при наличии всех показателей, `partial` при неполных данных, `unavailable` при отсутствии всех показателей |
 | `pressure-level` | Исходный уровень из `kern.memorystatus_vm_pressure_level` |
 | `swap-used-bytes`, `swap-change-bytes` | Занятые байты из `vm.swapusage` и их изменение со знаком за окно. Изменение объёма не измеряет интенсивность обмена страниц |
-| `cpu-percent` | Доля занятых тактов всех ядер за окно от 0 до 100 по Mach `HOST_CPU_LOAD_INFO` |
-| `disk-available-bytes` | Доступное место в байтах по `statfs` на томе профиля брокера |
 
-Отсутствующий показатель равен `null`. При нулевом окне загрузка CPU и изменение swap неизвестны. Для оценки свежести проверяйте `at-ms` независимо от полноты.
+Отсутствующий показатель равен `null`. При нулевом окне изменение swap неизвестно. Для оценки свежести проверяйте `at-ms` независимо от полноты.
