@@ -64,6 +64,8 @@ func TestProtocolExamples(t *testing.T) {
 		t.Fatal("incomplete protocol example")
 	}
 	for _, bad := range []string{
+		`{"jsonrpc":"2.0","id":9,"result":{"id":"a","instance":"b","type":"camera","state":"free","tags":[],"memory":{"node":"local","stopped":true}}}`,
+		`{"jsonrpc":"2.0","id":9,"result":{"id":"a","instance":"b","type":"camera","state":"free","tags":[],"memory":{"node":"local","local-forecast-bytes":-1}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"initialize","params":{"protocol":2}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"release","params":{"id":"a","instance":"b"}}`,
 		`{"jsonrpc":"2.0","id":9,"result":{"resources":[{"id":"a","instance":"b","type":"camera","state":"busy","tags":[]}]}}`,
@@ -75,6 +77,16 @@ func TestProtocolExamples(t *testing.T) {
 		}
 		if resolved.Validate(obj) == nil {
 			t.Fatalf("accepted malformed example %s", bad)
+		}
+	}
+}
+
+func TestInvalidMemoryDoesNotBreakV1(t *testing.T) {
+	for _, invalid := range []string{`false`, `{"node":"local","local-forecast-bytes":"bad"}`, `{"node":"local","local-footprint-bytes":-1}`} {
+		var r Resource
+		err := json.Unmarshal([]byte(`{"id":"a","instance":"b","type":"camera","state":"free","tags":[],"memory":`+invalid+`}`), &r)
+		if err != nil || !valid(r) || r.Memory == nil || r.Memory.Node != "" {
+			t.Fatal("bad observation affected a valid resource", err, r)
 		}
 	}
 }

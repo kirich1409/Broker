@@ -138,6 +138,38 @@ def port():
     raise OSError("no port pair")
 
 
+def process_usage(pid):
+    """macOS rusage_info_v0, paired start time and footprint in one call."""
+    import ctypes
+
+    class Usage(ctypes.Structure):
+        _fields_ = [("uuid", ctypes.c_uint8 * 16), ("unused", ctypes.c_uint64 * 7),
+                    ("footprint", ctypes.c_uint64), ("start", ctypes.c_uint64),
+                    ("exit", ctypes.c_uint64)]
+
+    usage = Usage()
+    if (ctypes.CDLL(None).proc_pid_rusage(pid, 0, ctypes.byref(usage)) != 0
+            or not usage.start or usage.exit):
+        raise ValueError()
+    return usage
+
+
+def memory(directory, forecast):
+    # Never infer death from a missing process, ADB connection, or sample.
+    try:
+        identity = json.loads((directory / "process.json").read_text())
+        result = {"node": "local", "run-id": directory.name, "at-ms": time.time_ns() // 1_000_000}
+        if (directory / "done").exists():
+            return dict(result, stopped=True)
+        usage = process_usage(identity["pid"])
+        if usage.start == identity["start"] and usage.footprint:
+            result["local-footprint-bytes"] = usage.footprint
+            result["local-forecast-bytes"] = forecast
+        return result
+    except (OSError, ValueError, ImportError, AttributeError, KeyError, TypeError, OverflowError):
+        return None
+
+
 def supervise(directory, lock, command):
     # The inherited lock spans even the interval before the child starts.
     # Only this parent signals its own unreaped child. Never kill by serial.
@@ -147,6 +179,13 @@ def supervise(directory, lock, command):
     except OSError:
         directory.joinpath("done").touch()
         raise
+    try:
+        # At this point the direct child has not been reaped. The private
+        # identity survives a driver restart and is never used for signalling.
+        usage = process_usage(proc.pid)
+        write(directory / "process.json", dict(pid=proc.pid, start=usage.start))
+    except (OSError, ValueError, ImportError, AttributeError):
+        pass
     while proc.poll() is None:
         if directory.joinpath("stop").exists():
             proc.terminate()
@@ -165,6 +204,7 @@ class Pool:
     def __init__(self, root, sdk, avds, ram, budget, overhead, timeout, reserve, per_slot):
         self.root, self.sdk, self.avds = root, sdk, avds
         self.ram, self.timeout = ram, timeout
+        self.forecast = (ram + overhead) << 20
         if reserve < 0 or per_slot <= 0:
             raise ValueError("invalid disk budget")
         self.reserve, self.per_slot = reserve << 20, per_slot << 20
@@ -216,6 +256,13 @@ class Pool:
             return catalog(self.sdk, self.avds, self.abi)
 
     def inspect(self, record):
+        item = self.inspect_device(record)
+        sample = memory(self.root / record["generation"], self.forecast)
+        if sample:
+            item.update(memory=sample, generation=record["generation"])
+        return item
+
+    def inspect_device(self, record):
         item = dict(id=record["id"], type="android", tags=["emulator", *record["variant"]],
                     instance=record["instance"], state="unavailable")
         directory = self.root / record["generation"]
@@ -275,7 +322,8 @@ class Pool:
             item = dict(id=slot, type="android", tags=["emulator"], state="unavailable",
                         instance=slot)
             if variants and free > 0:
-                item.update(state="cold", variants=variants, choices=choices)
+                item.update(state="cold", variants=variants, choices=choices,
+                            memory={"node": "local", "local-forecast-bytes": self.forecast})
                 free -= 1
             items.append(item)
         return dict(resources=items)
@@ -345,6 +393,7 @@ class Pool:
 
     def release(self, params, records):
         slot, generation = params["id"], params["generation"]
+        result = dict(generation=generation, clean=True)
         record = records.get(slot)
         if record and record["generation"] == generation:
             if params["instance"] not in (slot, record.get("boot")):
@@ -357,6 +406,9 @@ class Pool:
                     fcntl.flock(lock, fcntl.LOCK_EX)
                     if (directory / "started").exists() and not (directory / "done").exists():
                         raise ValueError()  # Uncertain ownership after supervisor failure.
+                    sample = memory(directory, self.forecast)
+                    if sample and sample.get("stopped"):
+                        result["memory"] = sample
                     directory.rename(retired)
             if retired.exists():
                 shutil.rmtree(retired)
@@ -365,7 +417,7 @@ class Pool:
                     if parts == tuple(record["variant"][:3]):
                         (folder / ".broker-image").touch()
             (self.root / (slot + ".json")).unlink()
-        return dict(generation=generation, clean=True)
+        return result
 
     def handle(self, method, params):
         self.children = [p for p in self.children if p.poll() is None]
