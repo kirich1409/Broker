@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -23,9 +24,12 @@ func TestCommandGroupMemory(t *testing.T) {
 func TestMemoryOutsideCommandGroup(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := Run(dir, "job_detached", job.SubmitRequest{
-		CWD: dir, Argv: []string{"/usr/bin/python3", "-c",
-			"import subprocess; subprocess.run(['/bin/sleep', '1'], start_new_session=True, check=True)"},
+		CWD: dir, Argv: []string{binary, "_detached_child"},
 	}, func(job.ProcessIdentity) error { return nil })
 	s := r.Outcome.GroupMemory
 	if r.State != job.Succeeded || s == nil || s.Quality != "partial" || s.Shared != "ambiguous" ||
