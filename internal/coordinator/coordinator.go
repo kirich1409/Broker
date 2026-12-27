@@ -8,12 +8,14 @@ import (
 	"log"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"resourcebroker/internal/artifacts"
 	"resourcebroker/internal/config"
 	"resourcebroker/internal/disk"
 	"resourcebroker/internal/executor"
+	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
 	"resourcebroker/internal/scheduler"
@@ -35,6 +37,7 @@ type cleanup struct {
 }
 
 type Coordinator struct {
+	hostSample  atomic.Pointer[host.Sample]
 	cleanup     map[string]cleanup
 	retry       chan struct{}
 	queueBytes  int
@@ -78,7 +81,11 @@ func Open(dir string) (*Coordinator, error) {
 		db.Close()
 		return nil, err
 	}
-	c.work.Add(1)
+	c.work.Add(2)
+	go func() {
+		defer c.work.Done()
+		host.Observe(c.stopped, dir, c.hostSample.Store)
+	}()
 	go c.maintenance()
 	return c, nil
 }

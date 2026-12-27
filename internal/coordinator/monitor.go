@@ -11,6 +11,7 @@ import (
 
 	"resourcebroker/internal/config"
 	"resourcebroker/internal/executor"
+	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
 	"resourcebroker/internal/store"
@@ -24,6 +25,7 @@ type Pool struct {
 	Queued    int      `json:"queued"`
 }
 type Overview struct {
+	Host          *host.Sample    `json:"host,omitempty"`
 	Revision      int64           `json:"revision"`
 	Uptime        int64           `json:"uptime-ms"`
 	RSS           int64           `json:"rss-bytes"`
@@ -69,7 +71,7 @@ func (c *Coordinator) Overview(ctx context.Context) (Overview, error) {
 	// are exposed. A filtered page excludes argv, cwd, tokens and all logs.
 	l := c.Leases.Snapshot(true)
 	c.mu.Lock()
-	v := Overview{Revision: c.revision, Uptime: time.Since(c.started).Milliseconds(), RSS: executor.CurrentRSS(), Leases: l, Quota: c.profile.Artifacts.QuotaBytes, Problem: c.configIssue}
+	v := Overview{Host: c.hostSample.Load(), Revision: c.revision, Uptime: time.Since(c.started).Milliseconds(), RSS: executor.CurrentRSS(), Leases: l, Quota: c.profile.Artifacts.QuotaBytes, Problem: c.configIssue}
 	var err error
 	v.Pools, err = c.poolsLocked(c.profile)
 	c.mu.Unlock()
