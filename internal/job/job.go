@@ -50,14 +50,29 @@ type ProcessIdentity struct {
 	StartUS   int64
 }
 
+// GroupMemory describes periodic observations of a command's process group.
+// The two peaks may come from different rounds. Never add them together.
+type GroupMemory struct {
+	PeakFootprint *int64 `json:"peak-footprint-bytes"`
+	PeakAt        *int64 `json:"peak-at-ms"`
+	Processes     int    `json:"processes-at-peak"`
+	Samples       int    `json:"samples"`
+	Missed        int    `json:"missed"`
+	Quality       string `json:"quality"`
+	Shared        string `json:"shared-attribution"`
+	Unattributed  *int64 `json:"unattributed-peak-bytes"`
+	Excluded      int    `json:"unattributed-processes-at-peak"`
+}
+
 type Outcome struct {
-	Reason          *string `json:"reason"`
-	ExitCode        *int    `json:"exit-code"`
-	Signal          *int    `json:"signal"`
-	DurationMS      *int64  `json:"duration-ms"`
-	PeakRSS         *int64  `json:"peak-rss-bytes"`
-	StdoutTruncated bool    `json:"stdout-truncated"`
-	StderrTruncated bool    `json:"stderr-truncated"`
+	Reason          *string      `json:"reason"`
+	ExitCode        *int         `json:"exit-code"`
+	Signal          *int         `json:"signal"`
+	DurationMS      *int64       `json:"duration-ms"`
+	PeakRSS         *int64       `json:"peak-rss-bytes"`
+	GroupMemory     *GroupMemory `json:"group-memory,omitempty"`
+	StdoutTruncated bool         `json:"stdout-truncated"`
+	StderrTruncated bool         `json:"stderr-truncated"`
 }
 
 type Artifact struct {

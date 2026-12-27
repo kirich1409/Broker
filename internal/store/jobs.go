@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -85,12 +86,16 @@ func (s *Store) Reserve(id string, capacity int) error {
 const jobColumns = `sequence,job_id,coalesce(task_id,''),state,accepted_at_ms,started_at_ms,finished_at_ms,
  finished_at_ms IS NOT NULL AND released_at_ms IS NULL,reason,exit_code,term_signal,duration_ms,peak_rss_bytes,
  stdout_truncated,stderr_truncated,workload,pool,tool,temperature,log_expires_at_ms,
- coalesce(started_at_ms,finished_at_ms)-accepted_at_ms`
+ coalesce(started_at_ms,finished_at_ms)-accepted_at_ms,group_memory`
 
 func scanJob(row interface{ Scan(...any) error }) (job.Job, error) {
 	j := job.Job{Scope: "process"}
+	var memory []byte
 	err := row.Scan(&j.Sequence, &j.ID, &j.TaskID, &j.State, &j.Accepted, &j.Started, &j.Finished, &j.CleanupPending, &j.Reason,
-		&j.ExitCode, &j.Signal, &j.DurationMS, &j.PeakRSS, &j.StdoutTruncated, &j.StderrTruncated, &j.Workload, &j.Pool, &j.Tool, &j.Temperature, &j.LogExpiresAt, &j.WaitMS)
+		&j.ExitCode, &j.Signal, &j.DurationMS, &j.PeakRSS, &j.StdoutTruncated, &j.StderrTruncated, &j.Workload, &j.Pool, &j.Tool, &j.Temperature, &j.LogExpiresAt, &j.WaitMS, &memory)
+	if err == nil && memory != nil {
+		err = json.Unmarshal(memory, &j.GroupMemory)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		err = job.ErrNotFound
 	}
@@ -153,6 +158,15 @@ func (s *Store) Publishing(id string) error {
 
 // No part of a bundle is visible before successful command completion.
 func (s *Store) Finish(id string, state job.State, o job.Outcome, files []job.Artifact, retention time.Duration) error {
+	var memory *string
+	if o.GroupMemory != nil {
+		data, err := json.Marshal(o.GroupMemory)
+		if err != nil {
+			return err
+		}
+		value := string(data)
+		memory = &value
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -162,10 +176,10 @@ func (s *Store) Finish(id string, state job.State, o job.Outcome, files []job.Ar
 	// A queued job has never held a slot. Set released_at_ms in the same
 	// update that leaves the queue so it cannot enter the exclusive root
 	// index, even transiently, while another build owns that root.
-	res, err := tx.Exec(`UPDATE jobs SET state=?,reason=?,exit_code=?,term_signal=?,duration_ms=?,peak_rss_bytes=?,
+	res, err := tx.Exec(`UPDATE jobs SET state=?,reason=?,exit_code=?,term_signal=?,duration_ms=?,peak_rss_bytes=?,group_memory=?,
  stdout_truncated=?,stderr_truncated=?,finished_at_ms=?,log_expires_at_ms=?,
  released_at_ms=CASE WHEN state='queued' THEN ? ELSE released_at_ms END
- WHERE job_id=? AND finished_at_ms IS NULL`, state, o.Reason, o.ExitCode, o.Signal, o.DurationMS, o.PeakRSS, o.StdoutTruncated, o.StderrTruncated, now.UnixMilli(), now.Add(retention).UnixMilli(), now.UnixMilli(), id)
+ WHERE job_id=? AND finished_at_ms IS NULL`, state, o.Reason, o.ExitCode, o.Signal, o.DurationMS, o.PeakRSS, memory, o.StdoutTruncated, o.StderrTruncated, now.UnixMilli(), now.Add(retention).UnixMilli(), now.UnixMilli(), id)
 	if err != nil {
 		return err
 	}

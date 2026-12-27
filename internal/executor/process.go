@@ -134,6 +134,11 @@ func RunContext(parent context.Context, timeout time.Duration, dir, id string, r
 	write.Close()
 	var marker [1]byte
 	_, execErr := execStatus.Read(marker[:])
+	// The close-on-exec pipe keeps the gate's footprint out of the samples.
+	var finishMemory func() *job.GroupMemory
+	if permitErr == nil && execErr == io.EOF {
+		finishMemory = monitorMemory(identity)
+	}
 	waitErr := cmd.Wait()
 	if !stop() {
 		<-killed
@@ -148,6 +153,9 @@ func RunContext(parent context.Context, timeout time.Duration, dir, id string, r
 		}()
 	}
 	elapsed := time.Since(started).Milliseconds()
+	if finishMemory != nil {
+		result.Outcome.GroupMemory = finishMemory()
+	}
 	result.CleanupErr = waitGone(identity.PGID)
 	if permitErr != nil || execErr != io.EOF || cmd.ProcessState == nil {
 		return

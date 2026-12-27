@@ -207,6 +207,7 @@ code {color:#455468;overflow-wrap:anywhere}
   .wrap{width:calc(100% - 34px)}.filters select,.filters input{max-width:none;flex-basis:40%}
 }
 @media(max-width:520px){
+  #content{padding-inline:14px}#content .between{flex-wrap:wrap}
   .wrap{width:calc(100% - 28px)}nav{justify-content:space-between;gap:6px}nav a{font-size:13px;gap:6px}
   .connection{font-size:11px}.brand{font-size:17px}.brand img{width:30px;height:30px}
   .title{gap:4px}.title .actions{gap:8px}#stamp{font-size:11px}
