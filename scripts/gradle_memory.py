@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import concurrent.futures as futures
 import ctypes
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ import zipfile
 JAR = "build/libs/fixture.jar"
 KOTLIN = "2.4.21"
 INTERVAL = .25
+DISCOVERY_LIMIT = 1.0
+READ_LIMIT = .1
 IDE_IDLE = 360
 GRADLE_IDLE = 160
 KOTLIN_IDLE = 165
@@ -61,7 +64,8 @@ def pressure():
 
 def role(command, directory):
     # Every JVM is marked at launch. Never infer ownership from a name alone.
-    if f"-XX:ErrorFile={directory}/" not in command:
+    # The broker submit client itself has JAVA_OPTS=-XX:ErrorFile=... in argv.
+    if f" -XX:ErrorFile={directory}/" not in command:
         return None
     if f"-XX:ErrorFile={directory}/ide/" in command:
         return "ide"
@@ -81,6 +85,8 @@ class Sample:
     at: int
     processes: dict  # (pid, kernel start) -> (role, current footprint)
     pressure: int | None
+    discovery_ms: float = 0
+    window_ms: float = 0
 
     def identities(self, *roles):
         return {key for key, (kind, _) in self.processes.items() if kind in roles}
@@ -94,44 +100,68 @@ class Sample:
         return dict(**values, work=work, all_marked=sum(values.values()))
 
 
-def scan(directory):
-    before = time.monotonic()
-    at = time.time_ns() // 1_000_000
-    listing = subprocess.run(["/usr/bin/pgrep", "-u", str(os.getuid()), "-f", directory.name],
-                             capture_output=True, timeout=3)
-    require(listing.returncode in (0, 1), "jvm-discovery")
-    pids = [int(p) for p in listing.stdout.split()]
-    readings = {pid: usage(pid) for pid in pids}
+def scan(directory, skipped=None):
+    def reject(reason):
+        if skipped is not None:
+            skipped[reason] += 1
+        return None
+
+    started = time.monotonic()
+    kinds = {}
+    try:
+        listing = subprocess.run(["/usr/bin/pgrep", "-u", str(os.getuid()), "-f", directory.name],
+                                 capture_output=True, timeout=DISCOVERY_LIMIT)
+        pids = [int(p) for p in listing.stdout.split()]
+        if listing.returncode != (0 if pids else 1):
+            return reject("pgrep")
+        # Only use the initial reads for identity. They may precede a slow ps.
+        initial = {pid: usage(pid) for pid in pids}
+        if any(value is None for value in initial.values()):
+            return reject("process-change")
+        if pids:
+            budget = DISCOVERY_LIMIT - (time.monotonic() - started)
+            if budget <= 0:
+                return reject("discovery-timeout")
+            result = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(map(str, pids)),
+                                     "-o", "pid=,command="], capture_output=True, timeout=budget)
+            if result.returncode:
+                return reject("ps")
+            for line in result.stdout.decode(errors="replace").splitlines():
+                raw, command = line.strip().split(None, 1)
+                kinds[int(raw)] = role(command, directory)
+            if kinds.keys() != initial.keys() or len(kinds) != len(pids):
+                return reject("incomplete-list")
+    except subprocess.TimeoutExpired:
+        return reject("discovery-timeout")
+    except ValueError:
+        return reject("incomplete-list")
+
+    window = time.monotonic()
+    if window - started > DISCOVERY_LIMIT:
+        return reject("discovery-timeout")
     processes = {}
-    if pids:
-        result = subprocess.run(["/bin/ps", "-ww", "-p", ",".join(map(str, pids)),
-                                 "-o", "pid=,command="], capture_output=True, timeout=3)
-        if result.returncode or len(result.stdout.splitlines()) != len(pids):
-            return None
-        for line in result.stdout.decode(errors="replace").splitlines():
-            raw, command = line.strip().split(None, 1)
-            pid = int(raw)
-            kind = role(command, directory)
-            if not kind:
-                continue
-            current = usage(pid)
-            initial = readings.get(pid)
-            if not initial or not current or initial[0] != current[0] or not current[1]:
-                return None
+    at = time.time_ns() // 1_000_000
+    for pid, kind in kinds.items():
+        current = usage(pid)
+        if not current or initial[pid][0] != current[0] or (kind and not current[1]):
+            return reject("process-change")
+        if kind:
             processes[pid, current[0]] = kind, current[1]
     level = pressure()
-    if time.monotonic() - before > .1:
-        return None
-    return Sample(at, processes, level)
+    elapsed = time.monotonic() - window
+    if elapsed > READ_LIMIT:
+        return reject("window-timeout")
+    return Sample(at, processes, level, round((window - started) * 1000, 3), round(elapsed * 1000, 3))
 
 
 def stable(directory):
+    skipped = Counter()
     for _ in range(10):
-        sample = scan(directory)
+        sample = scan(directory, skipped)
         if sample is not None:
             return sample
         time.sleep(.05)
-    raise Invalid("unstable-sample")
+    raise Invalid("unstable-sample " + json.dumps(skipped))
 
 
 def broker(command, *args):
@@ -251,7 +281,7 @@ def run_build(args, task, project, mode, version, clean=False):
 
 def wave(directory, args, task, projects, mode, version, layout, clean):
     samples = []
-    skipped = 0
+    skipped = Counter()
 
     def execute():
         def build(project):
@@ -265,11 +295,9 @@ def wave(directory, args, task, projects, mode, version, layout, clean):
         result = pool.submit(execute)
         while not result.done():
             started = time.monotonic()
-            sample = scan(directory)
+            sample = scan(directory, skipped)
             if sample:
                 samples.append(sample)
-            else:
-                skipped += 1
             futures.wait([result], timeout=max(0, INTERVAL - (time.monotonic() - started)))
         builds = result.result()
     return builds, samples, skipped
@@ -301,14 +329,22 @@ def summarize(mode, layout, warmed, builds, samples, control):
     require(len(clients) >= 2, "clients-not-observed")
     require(kotlin, "kotlin-not-observed")
     if layout == "parallel":
-        require(any(max(a.start, b.start) <= s.at <= min(a.finish, b.finish)
-                    and len(s.identities("client")) >= 2 for s in active), "clients-not-concurrent")
+        concurrent = [s for s in active if max(a.start, b.start) <= s.at <= min(a.finish, b.finish)
+                      and len(s.identities("client")) >= 2]
+        require(concurrent, "clients-not-concurrent")
+        executors = {key for _, key in identities}
+        require(any(executors <= s.identities("client", "gradle") for s in concurrent),
+                "gradle-jvms-not-concurrent")
     values = [s.aggregate() for s in active]
+    span = active[-1].at - active[0].at
     return dict(duration_ms=[j.finish-j.start for j in builds], wait_ms=[j.wait for j in builds],
                 elapsed_ms=max(a.finish, b.finish)-min(a.start, b.start),
                 overlap_ms=overlap, compile_overlap_ms=max(0, min(a.end, b.end)-max(a.begin, b.begin)),
                 jvm_reused=mode == "daemon", gradle_jvms=len(set(identities)),
                 compiler_in_client=sum(key in clients for _, key in identities), kotlin_jvms=len(kotlin),
+                sample_hz=round((len(active)-1) * 1000 / span, 3) if span > 0 else None,
+                max_discovery_ms=max(s.discovery_ms for s in active), max_window_ms=max(s.window_ms for s in active),
+                max_gap_ms=max((y.at - x.at for x, y in zip(active, active[1:])), default=None),
                 samples=len(active), pressure_levels=sorted({s.pressure for s in active if s.pressure is not None}),
                 missing_pressure=sum(s.pressure is None for s in active),
                 peak=max(values, key=lambda x: x["work"]), peak_with_ide=max(x["all_marked"] for x in values),
@@ -326,28 +362,34 @@ def residual(directory, control, end, seconds):
     require(sample.processes.keys() == repeat.processes.keys(), f"unstable-residual +{seconds}s")
     require(control in repeat.identities("ide"), f"idle-control-lost +{seconds}s")
     require(abs(sample.at - target) < 1500, f"late-residual +{seconds}s")
-    return dict(**sample.aggregate(), pressure=sample.pressure, offset_ms=sample.at - end)
+    return dict(**sample.aggregate(), pressure=sample.pressure, offset_ms=sample.at - end,
+                discovery_ms=sample.discovery_ms, window_ms=sample.window_ms)
 
 
 def drain(directory, keep_control):
     # Never signal a JVM or remove live daemon directories. Wait for the
     # configured idle deadlines before crossing into a different cell.
     deadline = time.monotonic() + (120 if keep_control else IDE_IDLE + 60)
+    clear = False
+    skipped = Counter()
     while time.monotonic() < deadline:
-        sample = stable(directory)
-        if all(keep_control and kind == "ide" for kind, _ in sample.processes.values()):
+        sample = scan(directory, skipped)
+        empty = sample is not None and all(keep_control and kind == "ide" for kind, _ in sample.processes.values())
+        if clear and empty:
             return
-        time.sleep(2)
-    raise Invalid("worker-idle-timeout" if keep_control else "final-idle-timeout")
+        clear = empty
+        time.sleep(.2 if clear else 2)
+    stage = "worker" if keep_control else "final"
+    raise Invalid(f"{stage}-idle-timeout skipped={json.dumps(skipped)}")
 
 
 def matrix(args):
     def selected(value, choices):
         return choices if value == "both" else (value,)
     for repeat in range(args.repeat):
-        pairs = itertools.product(selected(args.build, ("full", "incremental")),
-                                  selected(args.layout, ("sequential", "parallel")))
-        for index, (build, layout) in enumerate(pairs):
+        pairs = itertools.product(selected(args.layout, ("parallel", "sequential")),
+                                  selected(args.build, ("full", "incremental")))
+        for index, (layout, build) in enumerate(pairs):
             modes = selected(args.mode, ("daemon", "no-daemon"))
             for mode in (modes[::-1] if (index + repeat) % 2 else modes):
                 yield repeat + 1, build, layout, mode
@@ -377,10 +419,11 @@ def run(args, directory):
         result = summarize(mode, layout, warmed, builds, samples, control)
         warm_kotlin = set().union(*(s.identities("kotlin") for s in trace))
         active_kotlin = set().union(*(s.identities("kotlin") for s in samples))
-        print(f"verified builds, elapsed_ms={result['elapsed_ms']} skipped={skipped}, sampling residuals",
+        print(f"verified builds, elapsed_ms={result['elapsed_ms']} skipped={json.dumps(skipped)}, sampling residuals",
               file=sys.stderr, flush=True)
         end = max(j.finish for j in builds)
-        report = dict(repeat=repeat, build=build, layout=layout, mode=mode, skipped=skipped,
+        report = dict(repeat=repeat, build=build, layout=layout, mode=mode,
+                      skipped=sum(skipped.values()), skipped_reasons=skipped,
                       cache="warmed-offline-no-build-cache", baseline=before.aggregate(),
                       kotlin_survived_warmup=len(warm_kotlin & before.identities("kotlin") & active_kotlin),
                       ide_idle_before_ms=min(j.start for j in builds)-idle.finish,

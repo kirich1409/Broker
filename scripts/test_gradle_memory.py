@@ -17,6 +17,7 @@ class MatrixTest(unittest.TestCase):
         cases = list(gm.matrix(args))
         self.assertEqual(len(cases), 16)
         self.assertEqual(len(set(cases)), 16)
+        self.assertTrue(all(case[2] == "parallel" for case in cases[:4]))
         for i in range(0, 8, 2):
             self.assertEqual(cases[i][1:], cases[i+9][1:])
 
@@ -24,9 +25,44 @@ class MatrixTest(unittest.TestCase):
         root = Path("/private/tmp/rbj-demo")
         name = "org.gradle.launcher.daemon.bootstrap.GradleDaemon"
         self.assertIsNone(gm.role(f"java -XX:ErrorFile={root}-not-ours/err {name}", root))
+        self.assertIsNone(gm.role(f"broker submit --env JAVA_OPTS=-XX:ErrorFile={root}/client-%p.log", root))
         self.assertEqual(gm.role(f"java -XX:ErrorFile={root}/ide/err {name}", root), "ide")
         self.assertEqual(gm.role(f"java -XX:ErrorFile={root}/test/err {name}", root), "gradle")
         self.assertEqual(gm.role(f"java -XX:ErrorFile={root}/test/err org.jetbrains.kotlin.daemon.KotlinCompileDaemon", root), "kotlin")
+
+    def test_slow_discovery_and_short_memory_window(self):
+        root = Path("/private/tmp/rbj-demo")
+        command = f"7 java -XX:ErrorFile={root}/test/client-%p.log".encode()
+
+        def capture(search_ms=400, read_ms=5, current=(4, 70), ps=command):
+            now = [120000]
+            reasons = gm.Counter()
+
+            def invoke(argv, **kwargs):
+                if argv[0].endswith("pgrep"):
+                    return SimpleNamespace(returncode=0, stdout=b"7")
+                now[0] += search_ms
+                return SimpleNamespace(returncode=0, stdout=ps)
+
+            def level():
+                now[0] += read_ms
+                return 1
+
+            with patch.object(gm.subprocess, "run", invoke), patch.object(gm, "pressure", level), \
+                    patch.object(gm, "usage", side_effect=[(4, 10), current]), \
+                    patch.object(gm.time, "monotonic", lambda: now[0] / 1000), \
+                    patch.object(gm.time, "time_ns", lambda: now[0] * 1_000_000):
+                return gm.scan(root, reasons), reasons
+
+        sample, reasons = capture()
+        self.assertFalse(reasons)
+        self.assertEqual((sample.at, sample.discovery_ms, sample.window_ms), (120400, 400, 5))
+        self.assertEqual(sample.aggregate()["work"], 70)
+        self.assertEqual(capture(search_ms=1001), (None, {"discovery-timeout": 1}))
+        self.assertEqual(capture(read_ms=101), (None, {"window-timeout": 1}))
+        self.assertEqual(capture(current=(5, 10)), (None, {"process-change": 1}))
+        self.assertEqual(capture(current=None), (None, {"process-change": 1}))
+        self.assertEqual(capture(ps=b""), (None, {"incomplete-list": 1}))
 
     def test_reject_pid_reuse(self):
         job = gm.Build(0, 500, 10, (2, 20), 30, 400)
@@ -48,12 +84,28 @@ class MatrixTest(unittest.TestCase):
             self.assertEqual(gm.residual(None, control, 100, 120)["offset_ms"], 120000)
             with self.assertRaisesRegex(gm.Invalid, r"idle-control-lost \+120s"):
                 gm.residual(None, control, 100, 120)
+        with patch.object(gm.time, "sleep"), patch.object(gm, "stable", return_value=late):
+            late.at += 950
+            self.assertEqual(gm.residual(None, control, 100, 120)["offset_ms"], 120950)
+            late.at += 600
+            with self.assertRaisesRegex(gm.Invalid, r"late-residual \+120s"):
+                gm.residual(None, control, 100, 120)
+
+    def test_drain_retries_without_assuming_exit(self):
+        worker = gm.Sample(0, {(7, 4): ("kotlin", 70)}, 1)
+        empty = gm.Sample(0, {}, 1)
         # A slow worker can drain after 100 s. The last control can take
         # its entire idle timeout plus a subsequent shutdown interval.
         for keep, elapsed in ((True, 110), (False, 390)):
-            with patch.object(gm.time, "monotonic", side_effect=[0, 0, elapsed]), \
-                    patch.object(gm.time, "sleep"), patch.object(gm, "stable", side_effect=[missed, empty]):
+            with patch.object(gm.time, "monotonic", side_effect=[0, 0, 1, 2, elapsed, elapsed + 1]), \
+                    patch.object(gm.time, "sleep"), \
+                    patch.object(gm, "scan", side_effect=[worker, empty, None, empty, empty]) as scan:
                 gm.drain(None, keep)
+                self.assertEqual(scan.call_count, 5)
+        with patch.object(gm.time, "monotonic", side_effect=[0, 0, 1, 121]), \
+                patch.object(gm.time, "sleep"), patch.object(gm, "scan", return_value=None):
+            with self.assertRaisesRegex(gm.Invalid, "worker-idle-timeout"):
+                gm.drain(None, True)
 
     def test_reuse_requires_the_same_kernel_start(self):
         a = gm.Build(100, 300, 0, (22, 200), 130, 210)
@@ -84,6 +136,8 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(result["overlap_ms"], 700)
         self.assertEqual(result["compile_overlap_ms"], 390)
         self.assertEqual(result["pressure_levels"], [1, 2])
+        self.assertEqual(result["sample_hz"], 10)
+        self.assertEqual(result["max_gap_ms"], 100)
         self.assertTrue(result["unclassified"])
         self.assertNotIn("pid", json.dumps(result))
         with self.assertRaises(gm.Invalid):
@@ -92,6 +146,10 @@ class MatrixTest(unittest.TestCase):
             gm.summarize("daemon", "parallel", warm, [a, b], trace, (11, 2))
         with self.assertRaises(gm.Invalid):
             gm.summarize("no-daemon", "parallel", warm, [a, b], trace, control)
+        del trace[0].processes[22, 2]
+        del trace[1].processes[33, 3]
+        with self.assertRaisesRegex(gm.Invalid, "gradle-jvms-not-concurrent"):
+            gm.summarize("daemon", "parallel", warm, [a, b], trace, control)
         b.start = 1001
         with self.assertRaises(gm.Invalid):
             gm.summarize("daemon", "parallel", warm, [a, b], trace, control)

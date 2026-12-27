@@ -72,7 +72,7 @@ jobs:
 
           # Only this synthetic preparation uses online plugin/dependency resolution.
           python3 -B - <<'PY'
-          import hashlib, os, sys, time, uuid, zipfile
+          import hashlib, os, sys, uuid, zipfile
           from pathlib import Path
           sys.path.insert(0, "scripts")
           import gradle_memory as gm
@@ -107,11 +107,7 @@ jobs:
                   if (hashlib.sha256(output.read_bytes()).hexdigest() != item["sha256"]
                           or b"rb-before" not in jar.read("Probe.class") or not (root/"witness.json").is_file()):
                       raise gm.Invalid("dependency-verification")
-              deadline = time.monotonic() + gm.KOTLIN_IDLE + 60
-              while gm.stable(seed).processes:
-                  if time.monotonic() > deadline:
-                      raise gm.Invalid("dependency-idle-timeout")
-                  time.sleep(2)
+              gm.drain(seed, keep_control=False)
 
           try:
               prime()
