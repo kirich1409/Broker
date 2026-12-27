@@ -3,7 +3,8 @@ name: Gradle memory pilot
 on:
   pull_request:
     branches: [main]
-    types: [opened]
+    types: [synchronize]
+    paths: ['.github/workflows/gradle-ci.yml']
 
 permissions:
   contents: read
@@ -11,8 +12,8 @@ permissions:
 jobs:
   pilot:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/8-gradle-memory'
-    runs-on: macos-26-intel
-    timeout-minutes: 80
+    runs-on: macos-26
+    timeout-minutes: 130
     env:
       CGO_ENABLED: '1'
     steps:
@@ -96,26 +97,27 @@ jobs:
                   if job.get("finished-at-ms") and not job.get("cleanup-pending"):
                       break
               if not (job.get("task-id") == task and job["state"] == "succeeded" and job["exit-code"] == 0):
-                  raise RuntimeError()
+                  raise gm.Invalid("dependency-build")
               item, = job["artifacts"]
               if item["name"] != gm.JAR or item["job-id"] != key:
-                  raise RuntimeError()
+                  raise gm.Invalid("dependency-artifact")
               output = seed / "verified.jar"
               gm.broker(cli, "artifact", item["artifact-id"], "--out", output)
               with zipfile.ZipFile(output) as jar:
                   if (hashlib.sha256(output.read_bytes()).hexdigest() != item["sha256"]
                           or b"rb-before" not in jar.read("Probe.class") or not (root/"witness.json").is_file()):
-                      raise RuntimeError()
-              deadline = time.monotonic() + 200
+                      raise gm.Invalid("dependency-verification")
+              deadline = time.monotonic() + gm.KOTLIN_IDLE + 60
               while gm.stable(seed).processes:
                   if time.monotonic() > deadline:
-                      raise RuntimeError()
+                      raise gm.Invalid("dependency-idle-timeout")
                   time.sleep(2)
 
           try:
               prime()
           except Exception as error:
-              sys.exit("Dependency warmup failed: " + type(error).__name__)
+              reason = str(error) if isinstance(error, gm.Invalid) else type(error).__name__
+              sys.exit("Dependency warmup failed: " + reason)
           PY
 
           # Every measured Gradle command receives --offline and a fresh writable home.

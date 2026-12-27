@@ -42,6 +42,18 @@ class MatrixTest(unittest.TestCase):
             with self.assertRaisesRegex(gm.Invalid, "unstable-residual"):
                 gm.residual(None, control, 100, 30)
             self.assertEqual(gm.residual(None, control, 100, 30)["work"], 0)
+        late = gm.Sample(120100, idle.processes, 1)
+        empty = gm.Sample(120100, {}, 1)
+        with patch.object(gm.time, "sleep"), patch.object(gm, "stable", side_effect=[late, late, empty]):
+            self.assertEqual(gm.residual(None, control, 100, 120)["offset_ms"], 120000)
+            with self.assertRaisesRegex(gm.Invalid, r"idle-control-lost \+120s"):
+                gm.residual(None, control, 100, 120)
+        # A slow worker can drain after 100 s. The last control can take
+        # its entire idle timeout plus a subsequent shutdown interval.
+        for keep, elapsed in ((True, 110), (False, 390)):
+            with patch.object(gm.time, "monotonic", side_effect=[0, 0, elapsed]), \
+                    patch.object(gm.time, "sleep"), patch.object(gm, "stable", side_effect=[missed, empty]):
+                gm.drain(None, keep)
 
     def test_reuse_requires_the_same_kernel_start(self):
         a = gm.Build(100, 300, 0, (22, 200), 130, 210)
@@ -93,6 +105,11 @@ class MatrixTest(unittest.TestCase):
             self.assertEqual(shared, other)
             self.assertEqual((a/"gradle.properties").read_bytes(), (b/"gradle.properties").read_bytes())
             self.assertIn(f"runFilesPath={shared}/kd", (a/"gradle.properties").read_text())
+            config = (a/"gradle.properties").read_text()
+            self.assertIn("org.gradle.daemon.idletimeout=160000", config)
+            self.assertIn("autoshutdownIdleSeconds=165,autoshutdownUnusedSeconds=165", config)
+            ide, _ = gm.fixture(base, "ide", "ide")
+            self.assertIn("org.gradle.daemon.idletimeout=360000", (ide/"gradle.properties").read_text())
             gm.source(a, "after")
             self.assertNotEqual((a/"src/main/kotlin/Probe.kt").read_bytes(), (b/"src/main/kotlin/Probe.kt").read_bytes())
             calls = []

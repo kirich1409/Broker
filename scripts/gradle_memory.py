@@ -22,6 +22,9 @@ import zipfile
 JAR = "build/libs/fixture.jar"
 KOTLIN = "2.4.21"
 INTERVAL = .25
+IDE_IDLE = 360
+GRADLE_IDLE = 160
+KOTLIN_IDLE = 165
 ROLES = ("client", "gradle", "kotlin", "worker", "other", "ide")
 
 
@@ -183,11 +186,12 @@ def fixture(directory, name, shared):
     (root / "build.gradle").write_text(build)
     common = (f"-XX:ErrorFile={home}/error-%p.log -Duser.home={home}/home "
               f"-Djava.io.tmpdir={home}/tmp -Dkotlin.daemon.runFilesPath={home}/kd")
-    idle = 180000 if name == "ide" else 130000
+    idle = IDE_IDLE if name == "ide" else GRADLE_IDLE
     (root / "gradle.properties").write_text(
-        f"org.gradle.daemon.idletimeout={idle}\n"
+        f"org.gradle.daemon.idletimeout={idle * 1000}\n"
         f"org.gradle.jvmargs=-Xmx768m {common} "
-        f"-Dkotlin.daemon.options=runFilesPath={home}/kd,autoshutdownIdleSeconds=135,autoshutdownUnusedSeconds=135\n"
+        f"-Dkotlin.daemon.options=runFilesPath={home}/kd,autoshutdownIdleSeconds={KOTLIN_IDLE},"
+        f"autoshutdownUnusedSeconds={KOTLIN_IDLE}\n"
         f"kotlin.daemon.jvmargs=-Xmx512m {common}\n"
         "kotlin.incremental=true\nkotlin.daemon.useFallbackStrategy=false\n")
     return root, home
@@ -223,8 +227,11 @@ def run_build(args, task, project, mode, version, clean=False):
         job = broker(args.broker, "wait", key, "--json", "--timeout", "8s")
         if job.get("finished-at-ms") and not job.get("cleanup-pending"):
             break
-    require(job.get("job-id") == key and job.get("task-id") == task and job["state"] == "succeeded"
-            and job["exit-code"] == 0, "build-failed")
+    require(job.get("job-id") == key and job.get("task-id") == task, "unexpected-job")
+    if job["state"] != "succeeded" or job.get("exit-code") != 0:
+        stage = {"before": "warmup", "after": "measured", "control": "control"}[version]
+        reason = "timeout" if job["state"] == "timed_out" else "failed"
+        raise Invalid(f"{stage}-build-{reason}")
     artifact, = job["artifacts"]
     require(artifact["name"] == JAR and artifact["job-id"] == key, "wrong-artifact")
     dest = root / (request + ".jar")
@@ -312,26 +319,26 @@ def residual(directory, control, end, seconds):
     target = end + seconds * 1000
     time.sleep(max(0, (target - time.time_ns() // 1_000_000) / 1000))
     sample = stable(directory)
-    require(control in sample.identities("ide"), "idle-control-lost")
+    require(control in sample.identities("ide"), f"idle-control-lost +{seconds}s")
     # A JVM absent from one process listing is not proof of exit.
     time.sleep(.2)
     repeat = stable(directory)
-    require(sample.processes.keys() == repeat.processes.keys(), "unstable-residual")
-    require(control in repeat.identities("ide"), "idle-control-lost")
-    require(abs(sample.at - target) < 1500, "late-residual")
+    require(sample.processes.keys() == repeat.processes.keys(), f"unstable-residual +{seconds}s")
+    require(control in repeat.identities("ide"), f"idle-control-lost +{seconds}s")
+    require(abs(sample.at - target) < 1500, f"late-residual +{seconds}s")
     return dict(**sample.aggregate(), pressure=sample.pressure, offset_ms=sample.at - end)
 
 
 def drain(directory, keep_control):
     # Never signal a JVM or remove live daemon directories. Wait for the
     # configured idle deadlines before crossing into a different cell.
-    deadline = time.monotonic() + 95
+    deadline = time.monotonic() + (120 if keep_control else IDE_IDLE + 60)
     while time.monotonic() < deadline:
         sample = stable(directory)
         if all(keep_control and kind == "ide" for kind, _ in sample.processes.values()):
             return
         time.sleep(2)
-    raise Invalid("idle-timeout")
+    raise Invalid("worker-idle-timeout" if keep_control else "final-idle-timeout")
 
 
 def matrix(args):
@@ -370,7 +377,8 @@ def run(args, directory):
         result = summarize(mode, layout, warmed, builds, samples, control)
         warm_kotlin = set().union(*(s.identities("kotlin") for s in trace))
         active_kotlin = set().union(*(s.identities("kotlin") for s in samples))
-        print("verified builds, sampling residuals", file=sys.stderr, flush=True)
+        print(f"verified builds, elapsed_ms={result['elapsed_ms']} skipped={skipped}, sampling residuals",
+              file=sys.stderr, flush=True)
         end = max(j.finish for j in builds)
         report = dict(repeat=repeat, build=build, layout=layout, mode=mode, skipped=skipped,
                       cache="warmed-offline-no-build-cache", baseline=before.aggregate(),
