@@ -1,8 +1,10 @@
 # Resource Broker
 
+[Руководство пользователя](docs/USER_GUIDE.md) · [English quick start](docs/QUICKSTART.md) · [Требования 1.0](SPEC.md) · [План выпуска](https://github.com/kirich1409/Broker/issues/72)
+
 Один локальный координатор для нескольких AI-агентов на macOS. Брокер запускает тяжёлые команды, ставит их в очередь, выдаёт устройства на время и сохраняет результаты. CLI, MCP и веб-панель работают с одним каталогом состояния через Unix-сокет.
 
-**Версия 0.1.1** для macOS. Стенд приёмки — M3 Max с 36 ГиБ. Реальный Android-эмулятор на этом стенде не проверялся. Проверены параллельные сборки Gradle и Xcode на Mac, две сессии на физическом Android-устройстве и восстановление после падения. [Результаты, ограничения и команды проверки](docs/ACCEPTANCE.md).
+**Опубликованная версия для macOS — [0.1.1](https://github.com/kirich1409/Broker/releases/tag/v0.1.1).** Инструкции ниже относятся к исходникам этой ветки. Стенд приёмки — M3 Max с 36 ГиБ. Реальный Android-эмулятор на этом стенде не проверялся. Проверены параллельные сборки Gradle и Xcode на Mac, две сессии на физическом Android-устройстве и восстановление после падения. [Результаты, ограничения и команды проверки](docs/ACCEPTANCE.md).
 
 [Релизы](https://github.com/kirich1409/Broker/releases) · [План версий](https://github.com/kirich1409/Broker/milestones) · [Задачи](https://github.com/kirich1409/Broker/issues) · [Как внести изменения](CONTRIBUTING.md)
 
@@ -14,7 +16,9 @@
 | [0.2.0](https://github.com/kirich1409/Broker/milestone/2) | Измерения на macOS и проверка прогноза памяти без изменения очереди |
 | [0.3.0](https://github.com/kirich1409/Broker/milestone/3) | Предварительный план допуска по бюджету RAM после оценки точности прогноза |
 
-[Идеи без версии](https://github.com/kirich1409/Broker/labels/idea) · [Статус пяти условий выпуска 0.1.0](docs/V1_REVIEW.md) · [Результаты приёмки](docs/V1_ACCEPTANCE.md)
+Этапы после 0.3.0 перечислены в [плане выпуска](https://github.com/kirich1409/Broker/issues/72). Критерии приёмки заданы в [спецификации](SPEC.md).
+
+[Идеи для обсуждения](https://github.com/kirich1409/Broker/labels/idea) · [Статус пяти условий выпуска 0.1.0](docs/V1_REVIEW.md) · [Результаты приёмки](docs/V1_ACCEPTANCE.md)
 
 ## Посмотреть за минуту
 
