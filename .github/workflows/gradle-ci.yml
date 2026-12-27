@@ -12,7 +12,7 @@ permissions:
 jobs:
   pilot:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/8-gradle-memory'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 130
     env:
       CGO_ENABLED: '1'
