@@ -25,16 +25,17 @@ type Pool struct {
 	Queued    int      `json:"queued"`
 }
 type Overview struct {
-	Host          *host.Sample    `json:"host,omitempty"`
-	Revision      int64           `json:"revision"`
-	Uptime        int64           `json:"uptime-ms"`
-	RSS           int64           `json:"rss-bytes"`
-	Pools         []Pool          `json:"pools"`
-	Leases        leases.Snapshot `json:"leases"`
-	Active        store.Page      `json:"active"`
-	ArtifactBytes int64           `json:"artifact-bytes"`
-	Quota         int64           `json:"quota-bytes"`
-	Problem       string          `json:"problem,omitempty"`
+	Instances     *store.MemoryReport `json:"instance-memory,omitempty"`
+	Host          *host.Sample        `json:"host,omitempty"`
+	Revision      int64               `json:"revision"`
+	Uptime        int64               `json:"uptime-ms"`
+	RSS           int64               `json:"rss-bytes"`
+	Pools         []Pool              `json:"pools"`
+	Leases        leases.Snapshot     `json:"leases"`
+	Active        store.Page          `json:"active"`
+	ArtifactBytes int64               `json:"artifact-bytes"`
+	Quota         int64               `json:"quota-bytes"`
+	Problem       string              `json:"problem,omitempty"`
 }
 
 func (c *Coordinator) poolsLocked(cfg config.Profile) ([]Pool, error) {
@@ -80,6 +81,12 @@ func (c *Coordinator) Overview(ctx context.Context) (Overview, error) {
 	}
 	if err == nil {
 		v.ArtifactBytes, err = c.db.ArtifactBytes()
+	}
+	if err == nil && !c.Leases.MemoryIncomplete() {
+		v.Instances, _ = c.db.InstanceMemory(ctx)
+	}
+	if v.Instances == nil {
+		v.Instances = &store.MemoryReport{Items: []store.InstanceMemory{}, Incomplete: true}
 	}
 	return v, err
 }

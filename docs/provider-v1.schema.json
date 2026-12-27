@@ -52,6 +52,23 @@
     "variant": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "string", "minLength": 1, "maxLength": 128}},
     "identity": {"type": "string", "minLength": 1, "maxLength": 256},
     "kind": {"type": "string", "minLength": 1, "maxLength": 64},
+    "memory": {
+      "type": "object",
+      "required": ["node"],
+      "properties": {
+        "node": {"type": "string", "minLength": 1, "maxLength": 128},
+        "run-id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "at-ms": {"type": "integer", "minimum": 1},
+        "local-footprint-bytes": {"type": "integer", "minimum": 0},
+        "local-forecast-bytes": {"type": "integer", "minimum": 0},
+        "stopped": {"type": "boolean"},
+        "synthetic": {"type": "boolean"}
+      },
+      "dependentRequired": {
+        "run-id": ["at-ms"], "at-ms": ["run-id"],
+        "local-footprint-bytes": ["run-id"], "stopped": ["run-id"]
+      }
+    },
     "generation": {"type": "string", "pattern": "^gen_[0-9a-f]{32}$"},
     "operation": {
       "type": "object",
@@ -99,6 +116,7 @@
         "variants": {"type": "array", "maxItems": 128, "items": {"$ref": "#/$defs/variant"}},
         "tags": {"type": "array", "maxItems": 32, "items": {"type": "string", "maxLength": 128}},
         "state": {"enum": ["free", "cold", "busy", "unavailable"]},
+        "memory": {"$ref": "#/$defs/memory"},
         "generation": {"$ref": "#/$defs/generation"},
         "connection": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}
       },
@@ -114,7 +132,8 @@
       "required": ["generation", "clean"],
       "properties": {
         "generation": {"$ref": "#/$defs/generation"},
-        "clean": {"type": "boolean"}
+        "clean": {"type": "boolean"},
+        "memory": {"$ref": "#/$defs/memory"}
       }
     }
   }

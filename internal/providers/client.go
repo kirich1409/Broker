@@ -29,6 +29,7 @@ var ErrDriver = errors.New("provider unavailable")
 var ErrUnsupported = errors.New("operation not supported by provider")
 
 type Resource struct {
+	Memory     *Memory             `json:"memory,omitempty"`
 	Variants   [][]string          `json:"variants,omitempty"`
 	Choices    map[string][]string `json:"choices,omitempty"`
 	ID         string              `json:"id"`
@@ -38,6 +39,31 @@ type Resource struct {
 	State      string              `json:"state"`
 	Generation string              `json:"generation,omitempty"`
 	Connection map[string]string   `json:"connection,omitempty"`
+}
+
+// Memory is optional evidence, separate from the identity used for access.
+// Both quantities refer only to the same set of processes on this Mac.
+type Memory struct {
+	Node      string `json:"node"`
+	RunID     string `json:"run-id,omitempty"`
+	At        int64  `json:"at-ms,omitempty"`
+	Footprint *int64 `json:"local-footprint-bytes,omitempty"`
+	Forecast  *int64 `json:"local-forecast-bytes,omitempty"`
+	Stopped   bool   `json:"stopped,omitempty"`
+	Synthetic bool   `json:"synthetic,omitempty"`
+}
+
+// Bad telemetry must not break discovery, preparation or cleanup.
+func (m *Memory) UnmarshalJSON(data []byte) error {
+	type fields Memory
+	var v fields
+	if json.Unmarshal(data, &v) == nil && len(v.Node) <= 128 && len(v.RunID) <= 128 &&
+		(v.Footprint == nil || *v.Footprint >= 0) && (v.Forecast == nil || *v.Forecast >= 0) {
+		*m = Memory(v)
+	} else {
+		*m = Memory{}
+	}
+	return nil
 }
 
 type Description struct {
@@ -326,16 +352,17 @@ func (c *Client) Prepare(ctx context.Context, op Operation) (Resource, error) {
 	return r, err
 }
 
-func (c *Client) Release(ctx context.Context, op Operation) error {
+func (c *Client) Release(ctx context.Context, op Operation) (*Memory, error) {
 	var reply struct {
-		Clean      bool   `json:"clean"`
-		Generation string `json:"generation"`
+		Memory     *Memory `json:"memory"`
+		Clean      bool    `json:"clean"`
+		Generation string  `json:"generation"`
 	}
 	if err := c.call(ctx, "release", op, &reply); err != nil {
-		return err
+		return nil, err
 	}
 	if !reply.Clean || reply.Generation != op.Generation {
-		return fmt.Errorf("%w: cleanup unconfirmed", ErrDriver)
+		return nil, fmt.Errorf("%w: cleanup unconfirmed", ErrDriver)
 	}
-	return nil
+	return reply.Memory, nil
 }

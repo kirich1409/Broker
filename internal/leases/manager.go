@@ -36,12 +36,13 @@ func (d *catalog) tags(r providers.Resource) []string {
 }
 
 type catalog struct {
-	config   config.Provider
-	client   *providers.Client
-	online   bool
-	items    []providers.Resource
-	revision uint64
-	checked  time.Time
+	config      config.Provider
+	client      *providers.Client
+	online      bool
+	items       []providers.Resource
+	revision    uint64
+	checked     time.Time
+	memoryError bool
 }
 
 type Manager struct {
@@ -178,10 +179,46 @@ func (m *Manager) refreshDrivers(hourly bool) {
 			if err == nil {
 				d.items = items
 			}
+			m.observeCatalog(name, items)
 			m.checkActive(name, d)
 		}()
 	}
 	wg.Wait()
+}
+
+// These writes follow committed transitions. Missing diagnostics must never
+// grant, revoke, delay a retry, or roll back the lease itself.
+func (m *Manager) observeCatalog(name string, items []providers.Resource) {
+	if m.repo == nil {
+		return
+	}
+	d := m.drivers[name]
+	d.memoryError = m.repo.ObserveCatalog(name, items) != nil
+	if d.memoryError {
+		log.Print("resource memory catalog unavailable")
+	}
+}
+
+func (m *Manager) MemoryIncomplete() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, d := range m.drivers {
+		if d.memoryError {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Manager) observeLease(r Record) {
+	for _, a := range r.Held {
+		if m.repo.ObserveLease(r.ID, r.State, a) != nil {
+			if d := m.drivers[a.Provider]; d != nil {
+				d.memoryError = true
+			}
+			log.Print("resource memory observation unavailable")
+		}
+	}
 }
 
 func (m *Manager) Register(provider, address string) (StatusRegistration, error) {
@@ -341,6 +378,7 @@ func (m *Manager) schedule() {
 		}
 		q.Record = next
 		q.deadline = until
+		m.observeLease(next)
 		m.notify()
 	}
 }

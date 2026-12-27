@@ -86,8 +86,9 @@ type Key struct {
 	ID       string `json:"id"`
 }
 type Assignment struct {
-	Variant      []string `json:"variant,omitempty"`
-	RequiredTags []string `json:"required-tags,omitempty"`
+	Memory       *providers.Memory `json:"-"`
+	Variant      []string          `json:"variant,omitempty"`
+	RequiredTags []string          `json:"required-tags,omitempty"`
 	Key
 	Instance   string            `json:"instance"`
 	Type       string            `json:"type"`
@@ -117,6 +118,8 @@ type Record struct {
 }
 
 type Repository interface {
+	ObserveLease(id, phase string, a Assignment) error
+	ObserveCatalog(provider string, items []providers.Resource) error
 	SaveLease(Record) error
 	Status(string) (job.Job, error)
 	LeaseByID(string) (Record, error)
@@ -219,7 +222,7 @@ func match(needs []Need, available []candidate) []Assignment {
 	for i, j := range picked {
 		c := available[j]
 		variant, _ := selectVariant(slots[i], c)
-		result[i] = Assignment{Variant: variant, RequiredTags: slots[i].Tags, Key: c.Key, Type: c.resource.Type, Instance: c.resource.Instance, Generation: job.ID("gen"), Cold: c.resource.State == "cold"}
+		result[i] = Assignment{Memory: c.resource.Memory, Variant: variant, RequiredTags: slots[i].Tags, Key: c.Key, Type: c.resource.Type, Instance: c.resource.Instance, Generation: job.ID("gen"), Cold: c.resource.State == "cold"}
 	}
 	return result
 }

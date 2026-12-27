@@ -14,6 +14,7 @@ import (
 	"resourcebroker/internal/api"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
+	"resourcebroker/internal/store"
 )
 
 func leaseBroker(t *testing.T, ttl, offer, prepare string) (string, *exec.Cmd, *api.Client) {
@@ -212,6 +213,69 @@ func TestLeaseRecovery(t *testing.T) {
 		}
 	}
 	release(t, c, g)
+}
+
+func TestQuarantinedInstanceAfterRestarts(t *testing.T) {
+	dir, server, c := leaseBroker(t, "1m", "5s", "3s")
+	g := confirm(t, c, acq(t, c, leases.Need{Type: "phone"}).ID)
+	root := filepath.Join(dir, "providers", "phone")
+	manifest := filepath.Join(root, "devices.json")
+	raw, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var devices map[string]map[string]any
+	if err = json.Unmarshal(raw, &devices); err != nil {
+		t.Fatal(err)
+	}
+	restart := func() {
+		t.Helper()
+		if err := server.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		server.Wait()
+		data, err := json.Marshal(devices)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(manifest, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		server = startServer(t, dir)
+		c = connect(t, dir)
+	}
+	// Malformed optional measurements must not revoke a valid grant.
+	device := devices["one"]
+	device["memory"] = map[string]any{"node": "local", "local-footprint-bytes": "bad"}
+	restart()
+	if err := c.Call("v1.access", api.TokenParams{LeaseID: g.LeaseID}, new(leases.Grant)); err != nil {
+		t.Fatal(err)
+	}
+	// The driver lost access to the target, but still sees the same process.
+	device["state"] = "unavailable"
+	delete(device, "connection")
+	if err := os.WriteFile(filepath.Join(root, "fail-cleanup"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var instance string
+	for range 2 {
+		device["memory"] = map[string]any{"node": "local", "run-id": "survivor", "synthetic": true,
+			"at-ms": time.Now().UnixMilli(), "local-footprint-bytes": 300, "local-forecast-bytes": 800}
+		restart()
+		waitLease(t, c, g.ID, "quarantined")
+		var view struct {
+			Memory store.MemoryReport `json:"instance-memory"`
+		}
+		if err := c.Call("v1.overview", struct{}{}, &view); err != nil || len(view.Memory.Items) != 1 {
+			t.Fatal(err, view.Memory)
+		}
+		i := view.Memory.Items[0]
+		if i.Instance == "" || (instance != "" && i.Instance != instance) || i.Acquire != g.ID ||
+			i.Measured == nil || *i.Measured != 300 || i.Growth == nil || *i.Growth != 500 {
+			t.Fatal(i)
+		}
+		instance = i.Instance
+	}
 }
 
 func TestFailedProviderIsolation(t *testing.T) {

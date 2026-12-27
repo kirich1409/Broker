@@ -12,6 +12,7 @@ import (
 
 	"resourcebroker/internal/api"
 	"resourcebroker/internal/leases"
+	"resourcebroker/internal/store"
 )
 
 // No host SDK, pressure sensor, AVDs or ADB server are used.
@@ -123,6 +124,16 @@ esac
 
 func TestEmulatorVariants(t *testing.T) {
 	dir, server, c, sdk := emulatorBroker(t)
+	memory := func() []store.InstanceMemory {
+		t.Helper()
+		var overview struct {
+			Memory *store.MemoryReport `json:"instance-memory"`
+		}
+		if err := c.Call("v1.overview", struct{}{}, &overview); err != nil || overview.Memory == nil {
+			t.Fatal("missing instance report", err)
+		}
+		return overview.Memory.Items
+	}
 	request := func(tags ...string) leases.Status { return acq(t, c, leases.Need{Type: "android", Tags: tags}) }
 	for _, tags := range [][]string{{"android-36", "avd:test"}, {"physical"}, {"model:missing"}, {"model:wearos_square"}, {"model:pixel_7", "avd:test"}, {"model:pixel_6", "model:pixel_7"}, {"android-33", "android-36"}} {
 		q := request(tags...)
@@ -144,7 +155,15 @@ func TestEmulatorVariants(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(sdk, "created")); !os.IsNotExist(err) {
 		t.Fatal("launched before confirm")
 	}
+	if len(memory()) != 0 {
+		t.Fatal("cold offer counted before confirmation")
+	}
 	g := confirm(t, c, q.ID)
+	items := memory()
+	if len(items) != 1 || items[0].Instance == "" || items[0].Acquire != q.ID ||
+		items[0].Measured == nil || *items[0].Measured <= 0 || items[0].Forecast == nil || *items[0].Forecast != 4<<30 {
+		t.Fatal("expected a local footprint for the simulated process", items)
+	}
 	if data, err := os.ReadFile(filepath.Join(sdk, "created")); err != nil || !strings.Contains(string(data), "system-images;android-33;google_apis;") || !strings.Contains(string(data), "-d pixel_7") {
 		t.Fatal(err, string(data))
 	}
@@ -162,10 +181,20 @@ func TestEmulatorVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitLease(t, c, next.ID, "interrupted")
+	if after := memory(); len(after) != 1 || after[0].Instance != items[0].Instance {
+		t.Fatal("lost launch across restart", after)
+	}
 	next = request("new", "android-36", "local", "model:pixel_6")
 	release(t, c, g)
 	waitLease(t, c, next.ID, "offered")
-	release(t, c, confirm(t, c, next.ID))
+	again := confirm(t, c, next.ID)
+	if after := memory(); len(after) != 1 || after[0].Instance == items[0].Instance || after[0].Acquire != next.ID {
+		t.Fatal("slot reuse confused two launches", after)
+	}
+	release(t, c, again)
+	if len(memory()) != 0 {
+		t.Fatal("stopped launch still counted")
+	}
 	if data, err := os.ReadFile(filepath.Join(sdk, "created")); err != nil || !strings.Contains(string(data), "-d pixel_6") {
 		t.Fatal(err, string(data))
 	}

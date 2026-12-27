@@ -42,6 +42,9 @@ func (m *Manager) prepareOne(ctx context.Context, a Assignment) (Assignment, err
 		items, e := d.client.List(ctx)
 		if e == nil {
 			for _, item := range items {
+				if item.ID == a.ID && item.Generation == a.Generation {
+					a.Memory = item.Memory
+				}
 				if same(a, item) {
 					r = item
 					err = nil
@@ -59,6 +62,7 @@ func (m *Manager) prepareOne(ctx context.Context, a Assignment) (Assignment, err
 	}
 	a.Instance = r.Instance
 	a.Connection = r.Connection
+	a.Memory = r.Memory
 	return a, nil
 }
 
@@ -88,6 +92,7 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 		return Grant{}, err
 	}
 	q.Record = next
+	m.observeLease(next)
 	ctx, cancel := context.WithTimeout(m.ctx, m.prepare)
 	defer cancel()
 	q.cancel = cancel
@@ -102,6 +107,7 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 		go func() {
 			defer wg.Done()
 			r, err := m.prepareOne(ctx, a)
+			prepared[i] = r
 			if err != nil {
 				if ctx.Err() == nil {
 					select {
@@ -112,7 +118,6 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 				}
 				return
 			}
-			prepared[i] = r
 		}()
 	}
 	wg.Wait()
@@ -149,6 +154,7 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 	}
 	q.Record = next
 	q.deadline = until
+	m.observeLease(next)
 	m.notify()
 	g := grant(q)
 	g.LeaseID = token
@@ -165,6 +171,7 @@ func (m *Manager) cleanup(q *live, reason string) error {
 		return err
 	}
 	q.Record = next
+	m.observeLease(next)
 	m.notify()
 	if len(q.pins) > 0 {
 		for _, cancel := range q.pins {
@@ -184,6 +191,7 @@ func (m *Manager) cleanOne(q *live, a Assignment, timeout time.Duration) {
 	driver := m.drivers[a.Provider]
 	clean := false
 	var items []providers.Resource
+	var memory *providers.Memory
 	if driver != nil {
 		for i := 0; i < 3; i++ {
 			if i > 0 {
@@ -194,8 +202,11 @@ func (m *Manager) cleanOne(q *live, a Assignment, timeout time.Duration) {
 				}
 			}
 			ctx, cancel := context.WithTimeout(m.cleanCtx, timeout)
-			err := driver.client.Release(ctx, a.operation("release"))
+			evidence, err := driver.client.Release(ctx, a.operation("release"))
 			if err == nil {
+				if evidence != nil {
+					memory = evidence
+				}
 				items, err = driver.client.List(ctx)
 			}
 			cancel()
@@ -210,6 +221,13 @@ func (m *Manager) cleanOne(q *live, a Assignment, timeout time.Duration) {
 					break
 				}
 			}
+		}
+		if !clean && items == nil {
+			// A refused cleanup can leave a live process. After a restart
+			// only the generation survives, not the original memory sample.
+			ctx, cancel := context.WithTimeout(m.cleanCtx, 2*time.Second)
+			items, _ = driver.client.Probe(ctx)
+			cancel()
 		}
 	}
 	m.mu.Lock()
@@ -248,6 +266,16 @@ func (m *Manager) cleanOne(q *live, a Assignment, timeout time.Duration) {
 		return
 	}
 	q.Record = next
+	if memory != nil {
+		a.Memory = memory
+		if err := m.repo.ObserveLease(q.ID, "release", a); err != nil {
+			driver.memoryError = true
+			log.Print("resource memory release unavailable")
+		}
+	}
+	if items != nil {
+		m.observeCatalog(a.Provider, items)
+	}
 	if len(q.Held) == 0 {
 		m.forget(q)
 	} else {
@@ -297,6 +325,7 @@ func (m *Manager) restore(records []Record) error {
 					for _, item := range d.items {
 						if item.Instance == a.Instance && same(a, item) {
 							q.Held[i].Connection = item.Connection
+							q.Held[i].Memory = item.Memory
 							found = true
 							break
 						}
