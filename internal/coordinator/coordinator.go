@@ -84,7 +84,7 @@ func Open(dir string) (*Coordinator, error) {
 	c.work.Add(2)
 	go func() {
 		defer c.work.Done()
-		host.Observe(c.stopped, dir, c.hostSample.Store)
+		host.Observe(c.stopped, c.hostSample.Store)
 	}()
 	go c.maintenance()
 	return c, nil
