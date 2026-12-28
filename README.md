@@ -15,7 +15,7 @@
 | [0.1.2](https://github.com/kirich1409/Broker/milestone/1) | [Пилот](docs/PILOT.md) на Android-проекте, переподключение устройств и диагностика ADB |
 | [0.2.0](https://github.com/kirich1409/Broker/milestone/2) | Измерения на macOS и проверка прогноза памяти без изменения очереди |
 | [0.3.0](https://github.com/kirich1409/Broker/milestone/3) | [Приёмка допуска по RAM](docs/RAM_ACCEPTANCE.md). Для включения прогноза данных недостаточно |
-| 0.4.0 | Подготовка поставки для macOS, включая [сборку и проверку архивов](docs/RELEASE.md) |
+| [0.4.0](https://github.com/kirich1409/Broker/milestone/4) | Подготовка поставки для macOS, включая [сборку и проверку архивов](docs/RELEASE.md) |
 
 Следующие этапы перечислены в [плане выпуска](https://github.com/kirich1409/Broker/issues/72). Критерии приёмки заданы в [спецификации](SPEC.md).
 
