@@ -1,0 +1,74 @@
+name: RAM budget acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/68-ram-admission-acceptance'
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Build private lab
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          go build -buildvcs=false -trimpath -o "$RUNNER_TEMP/ramlab" ./scripts/ramlab
+          shasum -a 256 "$RUNNER_TEMP/ramlab" | cut -d ' ' -f1
+      - name: Compare four matched runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -B - <<'PY'
+          import hashlib, json, os, subprocess, sys
+          from pathlib import Path
+          tmp = Path(os.environ["RUNNER_TEMP"])
+          reports = []
+          def validate(value):
+              if isinstance(value, dict):
+                  assert set(value) <= set(["phase","series","trials","pilot","margin","limit","threshold","calibration","relative_free","t","p95_drop","max_drop","reserve","median","branch","trial","error","tasks","elapsed","trace","cpu_us","rss","swap_in","swap_out","p","m","role","ready","accepted","start","wait_ms","loaded","done","end","state","initial_reason","reason","verified","peak","quality","samples","pressure_max","probes","prior","reserved","measured"])
+                  for item in value.values():
+                      validate(item)
+              elif isinstance(value, list):
+                  for item in value:
+                      validate(item)
+              elif isinstance(value, str):
+                  assert value in set(["protocol","train","model","warm","test","base","host","control","limit","A","B","skipped","succeeded","queued","starting","running","failed","rejected","timed_out","cancelled","interrupted","partial","sampled","unavailable","insufficient","unknown","unmeasured","ram_low_headroom","ram_usage_unknown","ram_forecast_unknown","ram_host_unknown","ram_too_large","ram_pressure","ram_timeout","ram_lifetime_conflict","unsafe_or_unknown_host","previous_failure","worker","wait","submit","process_cleanup_pending","broker_shutdown","timeout",""])
+              else:
+                  assert value is None or type(value) in (bool, int, float)
+          for number in range(1, 5):
+              path = tmp / f"result{number}.jsonl"
+              result = subprocess.run([tmp/"ramlab", "-acceptance", "-series", str(number), "-report", path],
+                                      timeout=600, capture_output=True)
+              if not path.is_file():
+                  raise SystemExit("lab stopped before first record")
+              rows = path.read_bytes().splitlines()
+              for raw in rows:
+                  validate(json.loads(raw))
+              for idx, raw in enumerate(rows):
+                  print("RAM68", number, idx, raw.decode("ascii"))
+              print("RAM68SUM", number, len(rows), hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
+              if result.returncode or len(rows) != 54:
+                  raise SystemExit("incomplete trial")
+              reports.append(path)
+          subprocess.run([sys.executable, "-B", "scripts/ram_acceptance.py", *reports], check=True)
+          PY
