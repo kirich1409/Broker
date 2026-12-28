@@ -135,7 +135,7 @@ func hello(ready bool) map[string]any {
 	return map[string]any{
 		"version":           1,
 		"ready":             ready,
-		"methods":           []string{"v1.hello", "v1.submit", "v1.status", "v1.wait", "v1.cancel", "v1.logs", "v1.artifact", "v1.capabilities", "v1.register-existing", "v1.acquire", "v1.confirm", "v1.access", "v1.renew", "v1.release", "v1.overview", "v1.jobs", "v1.metrics", "v1.leases", "v1.lease-events", "v1.watch", "v1.settings", "v1.apply"},
+		"methods":           []string{"v1.hello", "v1.submit", "v1.status", "v1.wait", "v1.cancel", "v1.logs", "v1.artifact", "v1.capabilities", "v1.vm", "v1.register-existing", "v1.acquire", "v1.confirm", "v1.access", "v1.renew", "v1.release", "v1.overview", "v1.jobs", "v1.metrics", "v1.leases", "v1.lease-events", "v1.watch", "v1.settings", "v1.apply"},
 		"max-request-bytes": maxRequest,
 		"max-log-bytes":     executor.MaxLogChunk,
 	}

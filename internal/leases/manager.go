@@ -655,3 +655,40 @@ func (m *Manager) Configure(cfg config.Profile) {
 	m.offer = config.Duration(cfg.Leases.Offer)
 	m.prepare = config.Duration(cfg.Leases.Prepare)
 }
+
+// VM serializes owner policy changes with prepare/release on the same driver.
+func (m *Manager) VM(p providers.VMRequest) ([]providers.VM, error) {
+	d := m.drivers[p.Provider]
+	if d == nil {
+		return nil, job.ErrInvalid
+	}
+	switch p.Action {
+	case "list":
+		if p.UUID != "" {
+			return nil, job.ErrInvalid
+		}
+	case "allow", "deny":
+		if p.UUID == "" {
+			return nil, job.ErrInvalid
+		}
+	default:
+		return nil, job.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
+	defer cancel()
+	rows, err := d.client.VM(ctx, p)
+	if err != nil {
+		return nil, job.ErrUnavailable
+	}
+	if p.Action != "list" {
+		m.mu.Lock()
+		d.revision++
+		d.checked = time.Time{}
+		m.mu.Unlock()
+		m.refresh()
+		m.mu.Lock()
+		m.schedule()
+		m.mu.Unlock()
+	}
+	return rows, nil
+}

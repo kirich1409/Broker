@@ -19,6 +19,7 @@ import (
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
 	"resourcebroker/internal/mcpbridge"
+	"resourcebroker/internal/providers"
 	"resourcebroker/internal/web"
 )
 
@@ -65,6 +66,7 @@ func cli(args []string) (int, error) {
 	var acquisition leases.Request
 	var need leases.Need
 	var registration api.RegisterParams
+	var vm providers.VMRequest
 	if name == "access" || name == "renew" || name == "release" || name == "run" || name == "submit" {
 		fs.StringVar(&req.LeaseID, "lease-id", "", "lease token (prefer --lease-file)")
 		fs.StringVar(&tokenFile, "lease-file", "", "read token or confirm JSON from a private file, - for stdin")
@@ -72,6 +74,27 @@ func cli(args []string) (int, error) {
 	var wait, idle time.Duration
 	stream := "stdout"
 	switch name {
+	case "vm":
+		if len(args) == 0 {
+			return 0, errors.New("usage: broker vm list | allow UUID | deny UUID")
+		}
+		vm.Action, args = args[0], args[1:]
+		fs.StringVar(&vm.Provider, "provider", "vm", "configured VM provider")
+		switch vm.Action {
+		case "allow", "deny":
+			if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+				return 0, errors.New("expected VM UUID")
+			}
+			vm.UUID, args = args[0], args[1:]
+			if vm.Action == "allow" {
+				fs.StringVar(&vm.Mode, "mode", "persistent", "persistent or disposable")
+				fs.StringVar(&vm.SSH, "ssh", "", "user@host:port for SSH instead of guest agent")
+				fs.Func("tag", "OS or version tag, repeatable", func(s string) error { vm.Tags = append(vm.Tags, s); return nil })
+			}
+		case "list":
+		default:
+			return 0, errors.New("expected list, allow or deny")
+		}
 	case "web":
 		fs.DurationVar(&idle, "idle-timeout", 15*time.Minute, "stop after the last viewer leaves")
 	case "mcp":
@@ -188,6 +211,8 @@ func cli(args []string) (int, error) {
 	switch name {
 	case "capabilities":
 		return call(struct{}{})
+	case "vm":
+		return call(vm)
 	case "register-existing":
 		return call(registration)
 	case "acquire":
@@ -424,6 +449,7 @@ const usage = `Resource Broker • local macOS coordinator
   broker serve [--state-dir DIR]
   broker mcp [--observe-only]     broker web [--idle-timeout 15m]
   broker capabilities
+  broker vm list | allow UUID [--mode MODE] [--tag TAG] [--ssh USER@HOST:PORT] | deny UUID
   broker run CLASS --root DIR [--artifact FILE] [--timeout 10m] -- COMMAND ARG...
   broker submit CLASS --root DIR -- COMMAND ARG...
   broker status ID [--json]      broker wait ID [--timeout 5s]
