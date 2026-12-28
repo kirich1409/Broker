@@ -1,5 +1,5 @@
 // Command ramlab performs a bounded experiment on a private macOS coordinator.
-// It never connects to an installed service or changes the scheduler.
+// It never connects to an installed service or modifies another profile.
 package main
 
 import (
@@ -37,8 +37,10 @@ func main() {
 	}
 	path := flag.String("report", "", "new anonymous JSONL report")
 	pilot := flag.Bool("pilot", false, "one rotation and short calibration for smoke testing only")
+	acceptance := flag.Bool("acceptance", false, "exercise coordinator RAM admission in isolated profiles")
+	series := flag.Int("series", 0, "acceptance series number (1..4)")
 	flag.Parse()
-	if *path == "" || flag.NArg() != 0 {
+	if *path == "" || flag.NArg() != 0 || (*acceptance && (*series < 1 || *series > 4)) || (!*acceptance && *series != 0) {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -63,6 +65,12 @@ func main() {
 	for i := range l.roots {
 		l.roots[i], err = os.MkdirTemp(dir, "root")
 		check(err == nil && exclusive(filepath.Join(l.roots[i], marker), []byte(fmt.Sprint(os.Getpid()))), "workspace")
+	}
+	if *acceptance {
+		ok := l.acceptance(dir, cfg, *series, *pilot, emit)
+		check(report.Sync() == nil, "sync report")
+		check(ok, "incomplete acceptance series, inspect aggregate report")
+		return
 	}
 	l.c, err = coordinator.Open(dir)
 	check(err == nil, "open coordinator")
