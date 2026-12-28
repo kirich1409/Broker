@@ -2,7 +2,7 @@
 
 [Приёмка версии 0.1.0](V1_ACCEPTANCE.md)
 
-Отдельные проверки для 0.2.0 — [память Gradle и Kotlin](GRADLE_MEMORY.md) и [стоимость мониторинга](MEMORY_COST.md).
+Отдельные проверки для 0.2.0 — [прогноз памяти на новых сборках](MEMORY_MATRIX.md), [память Gradle и Kotlin](GRADLE_MEMORY.md) и [стоимость мониторинга](MEMORY_COST.md).
 
 22 декабря 2026 года · macOS 27.0.1 arm64 · Apple M3 Max, 36 ГиБ · Go 1.27.5, cgo.
 
