@@ -1,0 +1,7 @@
+{
+  "policies": [
+    { "action": "tool.use", "resource": "shell:./gradlew *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gradlew *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gradle *", "effect": "deny" }
+  ]
+}
