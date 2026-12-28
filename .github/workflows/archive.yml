@@ -1,0 +1,95 @@
+name: macOS archive
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/archive.yml'
+      - 'cmd/**'
+      - 'internal/**'
+      - 'examples/codex-hooks/**'
+      - 'providers/**'
+      - 'skills/resource-broker/**'
+      - 'scripts/archive-smoke.sh'
+      - 'scripts/*release.py'
+      - 'go.mod'
+      - 'go.sum'
+      - 'LICENSE'
+      - 'Makefile'
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Broker archive arm64
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - if: github.event_name == 'push'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate source, build and run the unpacked CLI
+        env:
+          NEW_TAG: ${{ github.event.created && !github.event.deleted && !github.event.forced }}
+          AFTER: ${{ github.event.after }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers -productVersion
+          test "$(uname -m)" = arm64
+          go version
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$NEW_TAG" = true
+            # Bash 3.2 does not reliably apply errexit to a failed [[ ... ]].
+            [[ "$GITHUB_REF" =~ ^refs/tags/v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || exit 1
+            test "$GITHUB_REF" = "refs/tags/$GITHUB_REF_NAME"
+            test "${#GITHUB_REF_NAME}" -le 64
+            oid=$(git show-ref --verify --hash "$GITHUB_REF")
+            [[ "$AFTER" == "$oid" || "$AFTER" == "$GITHUB_SHA" ]] || exit 1
+            check_tag() {
+              test "$(git rev-parse "$oid^{commit}")" = "$GITHUB_SHA"
+              git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+              test "$(git show-ref --verify --hash "$GITHUB_REF")" = "$oid"
+              test "$(git ls-remote --refs origin "$GITHUB_REF")" = "$oid"$'\t'"$GITHUB_REF"
+            }
+            check_tag
+            make verify
+            mode=(--tag "$GITHUB_REF_NAME")
+          else
+            python3 -B scripts/test_release.py
+            mode=(--rehearsal)
+          fi
+          go mod download
+          output="$RUNNER_TEMP/archive"
+          GOROOT="$(go env GOROOT)" python3 -B scripts/release.py build --sha "$GITHUB_SHA" "${mode[@]}" --output "$output"
+          (cd "$output" && shasum -a 256 -c ./*.sha256)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            check_tag
+          fi
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: broker-${{ github.ref_name }}-darwin-arm64
+          path: |
+            ${{ runner.temp }}/archive/broker-${{ github.ref_name }}-darwin-arm64.tar.gz
+            ${{ runner.temp }}/archive/broker-${{ github.ref_name }}-darwin-arm64.tar.gz.sha256
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0

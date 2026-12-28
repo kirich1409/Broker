@@ -4,7 +4,7 @@
 
 Один локальный координатор для нескольких AI-агентов на macOS. Брокер запускает тяжёлые команды, ставит их в очередь, выдаёт устройства на время и сохраняет результаты. CLI, MCP и веб-панель работают с одним каталогом состояния через Unix-сокет.
 
-**Опубликованная версия для macOS — [0.1.1](https://github.com/kirich1409/Broker/releases/tag/v0.1.1).** Инструкции ниже относятся к исходникам этой ветки. Стенд приёмки — M3 Max с 36 ГиБ. Реальный Android-эмулятор на этом стенде не проверялся. Проверены параллельные сборки Gradle и Xcode на Mac, две сессии на физическом Android-устройстве и восстановление после падения. [Результаты, ограничения и команды проверки](docs/ACCEPTANCE.md).
+**Опубликованная версия для macOS — [0.1.1 из исходников](https://github.com/kirich1409/Broker/releases/tag/v0.1.1).** Инструкции ниже относятся к исходникам этой ветки. Готовый бинарник пока не опубликован. [Результаты, ограничения и команды проверки](docs/ACCEPTANCE.md).
 
 [Релизы](https://github.com/kirich1409/Broker/releases) · [План версий](https://github.com/kirich1409/Broker/milestones) · [Задачи](https://github.com/kirich1409/Broker/issues) · [Как внести изменения](CONTRIBUTING.md)
 
@@ -14,9 +14,10 @@
 |---|---|
 | [0.1.2](https://github.com/kirich1409/Broker/milestone/1) | [Пилот](docs/PILOT.md) на Android-проекте, переподключение устройств и диагностика ADB |
 | [0.2.0](https://github.com/kirich1409/Broker/milestone/2) | Измерения на macOS и проверка прогноза памяти без изменения очереди |
-| [0.3.0](https://github.com/kirich1409/Broker/milestone/3) | Предварительный план допуска по бюджету RAM после оценки точности прогноза |
+| [0.3.0](https://github.com/kirich1409/Broker/milestone/3) | [Приёмка допуска по RAM](docs/RAM_ACCEPTANCE.md). Для включения прогноза данных недостаточно |
+| [0.4.0](https://github.com/kirich1409/Broker/milestone/4) | Подготовка поставки для macOS, включая [сборку и проверку архивов](docs/RELEASE.md) |
 
-Этапы после 0.3.0 перечислены в [плане выпуска](https://github.com/kirich1409/Broker/issues/72). Критерии приёмки заданы в [спецификации](SPEC.md).
+Следующие этапы перечислены в [плане выпуска](https://github.com/kirich1409/Broker/issues/72). Критерии приёмки заданы в [спецификации](SPEC.md).
 
 [Идеи для обсуждения](https://github.com/kirich1409/Broker/labels/idea) · [Статус пяти условий выпуска 0.1.0](docs/V1_REVIEW.md) · [Результаты приёмки](docs/V1_ACCEPTANCE.md)
 

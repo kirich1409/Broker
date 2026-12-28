@@ -20,6 +20,7 @@ import (
 	"resourcebroker/internal/leases"
 	"resourcebroker/internal/mcpbridge"
 	"resourcebroker/internal/providers"
+	"resourcebroker/internal/version"
 	"resourcebroker/internal/web"
 )
 
@@ -44,6 +45,19 @@ func cli(args []string) (int, error) {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
 		fmt.Print(usage)
 		return 0, nil
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		if len(args) == 1 {
+			fmt.Printf("broker %s (%s)\n", version.Name, version.Commit)
+			return 0, nil
+		}
+		if len(args) == 2 && args[1] == "--json" {
+			return 0, json.NewEncoder(os.Stdout).Encode(struct {
+				Version string `json:"version"`
+				Commit  string `json:"commit"`
+			}{version.Name, version.Commit})
+		}
+		return 0, errors.New("usage: broker version [--json]")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -446,6 +460,7 @@ func readToken(path string) (string, error) {
 
 const usage = `Resource Broker • local macOS coordinator
 
+  broker version [--json]        broker --version
   broker serve [--state-dir DIR]
   broker mcp [--observe-only]     broker web [--idle-timeout 15m]
   broker capabilities
@@ -459,6 +474,6 @@ const usage = `Resource Broker • local macOS coordinator
   broker confirm ACQUIRE-ID      broker register-existing --provider NAME --address ADDR
   broker access|renew|release --lease-file FILE
 
-All commands accept --state-dir DIR after the required ID or class.
+All commands except version accept --state-dir DIR after the required ID or class.
 Use --request-id KEY to retry an operation. Pass --help for command flags.
 `
