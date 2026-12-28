@@ -82,6 +82,7 @@ func cli(args []string) (int, error) {
 	var need leases.Need
 	var registration api.RegisterParams
 	var vm providers.VMRequest
+	var initProfile service.InitOptions
 	if name == "access" || name == "renew" || name == "release" || name == "run" || name == "submit" {
 		fs.StringVar(&req.LeaseID, "lease-id", "", "lease token (prefer --lease-file)")
 		fs.StringVar(&tokenFile, "lease-file", "", "read token or confirm JSON from a private file, - for stdin")
@@ -89,6 +90,23 @@ func cli(args []string) (int, error) {
 	var wait, idle time.Duration
 	stream := "stdout"
 	switch name {
+	case "init":
+		initProfile.Template = "minimal"
+		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			initProfile.Template, args = args[0], args[1:]
+		}
+		fs.Usage = func() {
+			fmt.Fprintln(fs.Output(), "broker init [minimal|gradle-android|xcode|node-playwright] [flags]\nPreview the full TOML on stdout. Stop the profile before applying.")
+			fmt.Fprintln(fs.Output(), `After make install: "$HOME/.local/bin/broker" init xcode
+Review the preview, then repeat with --apply and --replace SHA256 if shown.
+Use the installed CLI to keep provider paths stable.`)
+			fs.PrintDefaults()
+		}
+		fs.IntVar(&initProfile.Capacity, "capacity", 1, "compute slots (1..256)")
+		fs.StringVar(&initProfile.Providers, "providers-dir", "", "provider scripts directory (default: CLI installation)")
+		fs.StringVar(&initProfile.Serial, "serial", "", "dedicated Android ADB serial (private, included in TOML)")
+		fs.BoolVar(&initProfile.Apply, "apply", false, "write the proposed file")
+		fs.StringVar(&initProfile.Replace, "replace", "", "confirm complete replacement by current SHA-256")
 	case "service":
 		if len(args) == 0 {
 			return 0, errors.New("usage: broker service start|status|stop|enable|disable [--state-dir DIR]")
@@ -190,9 +208,22 @@ func cli(args []string) (int, error) {
 	if name != "run" && name != "submit" && fs.NArg() != 0 {
 		return 0, errors.New("unexpected arguments")
 	}
+	if name == "init" {
+		fs.Visit(func(f *flag.Flag) {
+			if f.Value.String() == "" {
+				err = fmt.Errorf("empty --%s", f.Name)
+			}
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
 	path, err := filepath.Abs(*dir)
 	if err != nil {
 		return 0, err
+	}
+	if name == "init" {
+		return 0, service.Init(home, path, initProfile, os.Stdout, os.Stderr)
 	}
 	if name == "service" {
 		status, err := service.Run(home, path, id)
@@ -475,6 +506,7 @@ func readToken(path string) (string, error) {
 const usage = `Resource Broker • local macOS coordinator
 
   broker version [--json]        broker --version
+  broker init [minimal|gradle-android|xcode|node-playwright] [--apply [--replace SHA256]]
   broker service start|status|stop|enable|disable [--state-dir DIR]
   broker serve [--state-dir DIR]
   broker mcp [--observe-only]     broker web [--idle-timeout 15m]

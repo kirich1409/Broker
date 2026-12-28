@@ -23,13 +23,17 @@ type Status struct {
 	Supported int    `json:"supported-schema"`
 }
 
-func Run(home, dir, action string) (Status, error) {
+func binaryPath() (string, error) {
 	// os.Executable may resolve an opt or current symlink to one version.
 	bin, err := exec.LookPath(os.Args[0])
 	if err != nil {
-		return Status{}, err
+		return "", err
 	}
-	bin, err = filepath.Abs(bin)
+	return filepath.Abs(bin)
+}
+
+func Run(home, dir, action string) (Status, error) {
+	bin, err := binaryPath()
 	if err != nil {
 		return Status{}, err
 	}
@@ -77,6 +81,18 @@ func recovering(err error) bool {
 
 const startupLimit = 2 * time.Minute
 
+func lockService(dir string) (*os.File, error) {
+	lock, err := os.OpenFile(filepath.Join(dir, "service.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, fmt.Errorf("another service operation in progress: %w", err)
+	}
+	return lock, nil
+}
+
 func (a agent) run(action string) (Status, error) {
 	s := Status{Label: a.label, Supported: store.SchemaVersion}
 	switch action {
@@ -94,14 +110,11 @@ func (a agent) run(action string) (Status, error) {
 	if action != "status" {
 		// Serialize changes even across the gap between a clean exit and
 		// bootout. Do not retry a stale command against a new incarnation.
-		lock, err := os.OpenFile(filepath.Join(a.dir, "service.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+		lock, err := lockService(a.dir)
 		if err != nil {
 			return s, err
 		}
 		defer lock.Close()
-		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			return s, fmt.Errorf("another service operation in progress: %w", err)
-		}
 	}
 	o, err := a.owner()
 	if err != nil {

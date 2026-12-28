@@ -116,15 +116,19 @@ func readSource(dir string) ([]byte, string, error) {
 
 func Read(dir string) (Profile, error) {
 	data, version, err := readSource(dir)
-	c := defaults()
 	if err != nil {
-		return c, err
+		return defaults(), err
 	}
+	return parse(data, version)
+}
+
+func parse(data []byte, version string) (Profile, error) {
+	c := defaults()
 	if version == "default" {
 		c.Pools = map[string]Pool{DefaultPool: {Capacity: 1}}
 		c.Workloads = map[string]Workload{"build": {Pool: DefaultPool}}
 	} else {
-		err = toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&c)
+		err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&c)
 		var missing *toml.StrictMissingError
 		if errors.As(err, &missing) {
 			return c, errors.New(missing.String())
@@ -233,20 +237,11 @@ func Replace(dir string, c Profile) (Profile, error) {
 	if err != nil {
 		return c, err
 	}
-	tmp, err := os.CreateTemp(dir, ".profile-*")
+	tmp, err := writePrivate(dir, ".profile-*", b)
 	if err != nil {
 		return c, err
 	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(b); err == nil {
-		err = tmp.Sync()
-	}
-	if e := tmp.Close(); err == nil {
-		err = e
-	}
-	if err != nil {
-		return c, err
-	}
+	defer os.Remove(tmp)
 	_, version, err := readSource(dir)
 	if err != nil {
 		return c, err
@@ -254,9 +249,27 @@ func Replace(dir string, c Profile) (Profile, error) {
 	if version != c.Version {
 		return c, ErrStale
 	}
-	if err = os.Rename(tmp.Name(), filepath.Join(dir, filename)); err != nil {
+	if err = os.Rename(tmp, filepath.Join(dir, filename)); err != nil {
 		return c, err
 	}
 	c.Version = fmt.Sprintf("%x", sha256.Sum256(b))
 	return c, nil
+}
+
+func writePrivate(dir, pattern string, data []byte) (string, error) {
+	tmp, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	if _, err = tmp.Write(data); err == nil {
+		err = tmp.Sync()
+	}
+	if e := tmp.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return "", err
+	}
+	return tmp.Name(), nil
 }
