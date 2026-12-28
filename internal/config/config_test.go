@@ -80,3 +80,37 @@ func TestTelemetrySurvivesSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardSettings(t *testing.T) {
+	dir := t.TempDir()
+	c, err := Read(dir)
+	if err != nil || c.Guard != nil {
+		t.Fatal(c.Guard, err)
+	}
+	valid := PressureGuard{Enabled: true, Enter: "5s", Resume: "6s", Fallback: "10s", High: 100, Low: 1}
+	for _, mutate := range []func(*PressureGuard){
+		func(g *PressureGuard) { g.Enter = "4.999s" }, func(g *PressureGuard) { g.Resume = g.Enter }, func(g *PressureGuard) { g.Resume = "1h1s" }, func(g *PressureGuard) { g.Fallback = "9s" }, func(g *PressureGuard) { g.Fallback = "" }, func(g *PressureGuard) { g.High = g.Low }, func(g *PressureGuard) { g.Low = 0 }, func(g *PressureGuard) { g.Enter = "5.00000001s" },
+	} {
+		g := valid
+		mutate(&g)
+		c.Guard = &g
+		if c.Validate() == nil {
+			t.Fatal("accepted", g)
+		}
+	}
+	for _, enabled := range []bool{false, true} {
+		valid.Enabled = enabled
+		c.Guard = &valid
+		next, err := (Patch{Version: c.Version}).Apply(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = Replace(dir, next); err != nil {
+			t.Fatal(err)
+		}
+		c, err = Read(dir)
+		if err != nil || c.Guard == nil || *c.Guard != valid {
+			t.Fatal(c.Guard, err)
+		}
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+
+	"resourcebroker/internal/host"
 )
 
 type State string
@@ -86,24 +88,25 @@ type Artifact struct {
 }
 
 type Job struct {
-	Queue          *QueueInfo    `json:"queue,omitempty"`
-	Shadow         *MemoryShadow `json:"memory-shadow,omitempty"`
-	Sequence       int64         `json:"sequence"`
-	Workload       string        `json:"workload"`
-	Pool           string        `json:"pool"`
-	Tool           string        `json:"tool"`
-	Temperature    *string       `json:"temperature"`
-	WaitMS         *int64        `json:"wait-ms"`
-	Artifacts      []Artifact    `json:"artifacts,omitempty"`
-	LogExpiresAt   *int64        `json:"log-expires-at,omitempty"`
-	ID             string        `json:"job-id"`
-	TaskID         string        `json:"task-id,omitempty"`
-	State          State         `json:"state"`
-	Accepted       int64         `json:"accepted-at-ms"`
-	Started        *int64        `json:"started-at-ms"`
-	Finished       *int64        `json:"finished-at-ms"`
-	CleanupPending bool          `json:"cleanup-pending"`
-	Scope          string        `json:"rss-scope"`
+	Guard          *host.GuardView `json:"pressure-guard,omitempty"`
+	Queue          *QueueInfo      `json:"queue,omitempty"`
+	Shadow         *MemoryShadow   `json:"memory-shadow,omitempty"`
+	Sequence       int64           `json:"sequence"`
+	Workload       string          `json:"workload"`
+	Pool           string          `json:"pool"`
+	Tool           string          `json:"tool"`
+	Temperature    *string         `json:"temperature"`
+	WaitMS         *int64          `json:"wait-ms"`
+	Artifacts      []Artifact      `json:"artifacts,omitempty"`
+	LogExpiresAt   *int64          `json:"log-expires-at,omitempty"`
+	ID             string          `json:"job-id"`
+	TaskID         string          `json:"task-id,omitempty"`
+	State          State           `json:"state"`
+	Accepted       int64           `json:"accepted-at-ms"`
+	Started        *int64          `json:"started-at-ms"`
+	Finished       *int64          `json:"finished-at-ms"`
+	CleanupPending bool            `json:"cleanup-pending"`
+	Scope          string          `json:"rss-scope"`
 	Outcome
 }
 

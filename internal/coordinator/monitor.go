@@ -25,6 +25,7 @@ type Pool struct {
 	Queued    int      `json:"queued"`
 }
 type Overview struct {
+	Guard         *host.GuardView     `json:"pressure-guard,omitempty"`
 	Instances     *store.MemoryReport `json:"instance-memory,omitempty"`
 	Host          *host.Sample        `json:"host,omitempty"`
 	Revision      int64               `json:"revision"`
@@ -72,7 +73,7 @@ func (c *Coordinator) Overview(ctx context.Context) (Overview, error) {
 	// are exposed. A filtered page excludes argv, cwd, tokens and all logs.
 	l := c.Leases.Snapshot(true)
 	c.mu.Lock()
-	v := Overview{Host: c.hostSample.Load(), Revision: c.revision, Uptime: time.Since(c.started).Milliseconds(), RSS: executor.CurrentRSS(), Leases: l, Quota: c.profile.Artifacts.QuotaBytes, Problem: c.configIssue}
+	v := Overview{Guard: c.guardView.Load(), Host: c.hostSample.Load(), Revision: c.revision, Uptime: time.Since(c.started).Milliseconds(), RSS: executor.CurrentRSS(), Leases: l, Quota: c.profile.Artifacts.QuotaBytes, Problem: c.configIssue}
 	var err error
 	v.Pools, err = c.poolsLocked(c.profile)
 	c.mu.Unlock()
@@ -213,6 +214,7 @@ func (c *Coordinator) applyLocked(next config.Profile, preview, save bool) (Sett
 		c.profile = next
 		c.configIssue = ""
 		c.Leases.Configure(next)
+		c.configureGuard(next.Guard)
 		if err = c.scheduleLocked(); err != nil {
 			log.Printf("settings admission: %v", err)
 		}

@@ -1,4 +1,4 @@
-// Package host samples memory pressure and swap usage independently of admission.
+// Package host samples memory pressure and swap usage on the local Mac.
 package host
 
 import "time"
@@ -6,6 +6,10 @@ import "time"
 const Interval = 5 * time.Second
 
 type Sample struct {
+	// Raw lifetime counters remain internal. Only a verified rate is public.
+	SwapIns  *uint64 `json:"-"`
+	SwapOuts *uint64 `json:"-"`
+	PageSize uint64  `json:"-"`
 	Source   string  `json:"source"`
 	At       int64   `json:"at-ms"`
 	Window   int64   `json:"window-ms"`
@@ -39,8 +43,13 @@ func summarize(prev, cur reading) Sample {
 	return s
 }
 
-func Observe(done <-chan struct{}, publish func(*Sample)) {
-	observe(done, read, publish)
+func Observe(done <-chan struct{}, enabled func() bool, publish func(*Sample)) {
+	observe(done, read, func(s *Sample) {
+		if enabled() {
+			s.SwapIns, s.SwapOuts, s.PageSize = traffic()
+		}
+		publish(s)
+	})
 }
 
 func observe(done <-chan struct{}, collect func() reading, publish func(*Sample)) {

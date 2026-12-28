@@ -141,6 +141,7 @@ small,.small,.muted,.actions,.sub {color:var(--muted);font-size:13px}
 .pill.good {color:var(--accent);background:var(--tint)}
 .pill.run {color:var(--blue);background:var(--blue-bg)}
 .pill.warn {color:var(--amber);background:var(--warn)}
+[data-pressure-guard] .pill {white-space:normal;max-width:100%;margin-bottom:6px}
 .pill.bad {color:var(--red);background:var(--danger)}
 .switch {background:#f0f3f5;padding:3px;border-radius:8px;gap:2px}
 .switch button {color:#687586;border:0;background:transparent;box-shadow:none;font-size:12px;font-weight:520;min-height:27px;padding:4px 9px;border-radius:6px}

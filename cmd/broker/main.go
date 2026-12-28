@@ -252,6 +252,16 @@ func cli(args []string) (int, error) {
 			fmt.Print(" ", *j.Reason)
 		}
 		fmt.Println()
+		if g := j.Guard; g != nil {
+			fmt.Printf("pressure-guard state=%s degraded=%t", g.State, g.Degraded)
+			if g.Reason != "" {
+				fmt.Print(" reason=", g.Reason)
+			}
+			if g.Problem != "" {
+				fmt.Print(" problem=", g.Problem)
+			}
+			fmt.Println()
+		}
 		if j.Queue != nil {
 			printQueue(os.Stdout, j.Pool, j.Queue)
 		}

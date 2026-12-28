@@ -41,6 +41,7 @@ const reasons = {
   prepare_timeout:'Истекло время подготовки', storage_failure:'Сбой хранилища',
   reconciliation_failed:'Не удалось подтвердить аренду после перезапуска', unknown:'Причина неизвестна',
   workspace_busy:'Рабочий каталог занят', pool_full:'Все слоты пула заняты',
+  memory_pressure:'Критическое давление памяти', swap_activity:'Интенсивный обмен со swap',
   device_unavailable:'Ожидание устройства', workspace_changed:'Поменялся каталог запуска',
   execution_timeout:'Истекло время выполнения', nonzero_exit:'Ненулевой код завершения',
   cancelled:'Отмена по запросу', broker_restart:'Перезапуск брокера', broker_shutdown:'Остановка брокера',
@@ -252,6 +253,28 @@ function poolCard(v) {
   `<a class="link" href="#settings" title="Настройки пулов" aria-label="Настройки пулов">${icon('settings')}</a>`)
 }
 
+function guardCard(g) {
+  if(!g)return ''
+  const problems={
+    warming_up:'Собираем первые замеры.', stale:'Нет свежих замеров.',
+    pressure_unavailable:'Уровень давления недоступен.', swap_unavailable:'Скорость обмена недоступна.',
+    signals_unavailable:'Оба сигнала недоступны.', recovering:'Проверяем стабильность замеров.'
+  }
+  const title=g.state==='paused'?'Пауза новых запусков':
+    g.state==='fallback'?'Допуск по обычным правилам':'Наблюдение'
+  const note=g.state==='paused'?`${esc(reason(g.reason))}. Новые команды и холодные запуски ждут в очереди. Текущие задачи продолжают работу. Готовые устройства доступны.`:
+    g.state==='fallback'?'Из-за пропусков в замерах защита больше не задерживает запуск.':''
+  const rate=g['swap-bytes-per-second']
+  return card('Защита памяти',`<div class="card-body" data-pressure-guard>
+    <strong class="${g.state==='paused'?'pill warn':''}">${title}</strong>
+    ${note?`<div>${note}</div>`:''}
+    ${g.degraded?`<div class="sub">${esc(problems[g.problem]||'Данные неполные.')}</div>`:''}
+    <div class="sub">Давление · ${pressure(g['pressure-level'])}</div>
+    <div class="sub">Обмен со swap · ${rate==null?'Нет данных':size(rate)+'/с'}</div>
+    ${g['at-ms']?`<div class="sub">Последний замер · ${clock(g['at-ms'])}</div>`:''}
+    </div>`)
+}
+
 function providers(s) {
   const resources=s.resources.map(r=>`<div class="resource">${symbol(r.type==='camera'?'camera':r.type?'phone':'link')}
     <div><div class="name">${esc(r.provider)}</div>
@@ -283,7 +306,7 @@ async function overview() {
     if(v.problem)error(reason(v.problem))
     $('#overview').innerHTML=`<div class="stack"><div class="stats">${stats}</div>
     <div class="columns"><div class="stack">${chart(m,true)}${tasks}</div>
-    <div class="stack">${poolCard(v)}${providers(v.leases)}
+    <div class="stack">${guardCard(v['pressure-guard'])}${poolCard(v)}${providers(v.leases)}
       <div class="between muted"><span>Брокер работает</span><span>${elapsed(v['uptime-ms'])}</span></div>
     </div></div></div>`
   }
@@ -427,7 +450,7 @@ async function leaseDetail(id,version){
   const fields=[
     ['ID аренды',`<code>${esc(id)}</code>`],['Общая задача',esc(l['task-id']||'—')],
     ['Статус',badge(l.state)],['Причина',esc(reason(l.reason)||'—')],['Поступила',stamp(l['accepted-at-ms'])],
-    ['До предложения',elapsed(l['wait-ms'])],['Весь резерв',elapsed(l['reserved-ms'])],
+    ['Всего в очереди',elapsed(l['wait-ms'])],['Весь резерв',elapsed(l['reserved-ms'])],
     ['После выдачи',elapsed(l['lease-ms'])],['Очистка',elapsed(l['cleanup-ms'])]
   ]
   showDialog('Сведения об аренде',`<div class="stack">${list(fields)}
@@ -569,6 +592,8 @@ function queueDetail(j) {
   if(!q)return ''
   const e=q.estimate, holders=q.holders||[]
   const gaps={
+    memory_pressure:'Время нормализации давления памяти неизвестно.',
+    swap_activity:'Время снижения обмена со swap неизвестно.',
     earlier_jobs:'Впереди есть заявки на те же ресурсы.',
     cleanup_pending:'Время освобождения после очистки неизвестно.',
     history_short:'Пока нет трёх похожих запусков, длившихся дольше текущего.',
