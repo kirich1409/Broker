@@ -237,12 +237,17 @@ def unpack(blob, expected):
     return files
 
 
-def verify(blob, expected, label, sha):
+def checked_files(blob, expected):
     files = unpack(blob, expected)
     for name in ASSETS:
         require(files[name] == (ROOT/name).read_bytes(), "asset differs from checkout")
     require(files["smoke.sh"] == (ROOT/"scripts/archive-smoke.sh").read_bytes(),
             "smoke test differs from checkout")
+    return files
+
+
+def verify(blob, expected, label, sha):
+    files = checked_files(blob, expected)
     with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
         dest = Path(tmp)
         for name, data in files.items():
@@ -255,6 +260,28 @@ def verify(blob, expected, label, sha):
                                 GOROOT=os.environ.get("GOROOT", str(dest/"missing"))))
 
 
+def compress(files):
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as archive:
+        archive.write(pack(files))
+    return buf.getvalue()
+
+
+def archive_name(label):
+    return f"broker-{label}-darwin-arm64.tar.gz"
+
+
+def write_archive(output, label, blob):
+    name = archive_name(label)
+    checksum = digest(blob)
+    output.mkdir(mode=0o700)
+    with (output/name).open("xb") as f:
+        f.write(blob)
+    with (output/(name+".sha256")).open("xb") as f:
+        f.write(f"{checksum}  {name}\n".encode())
+    print(checksum, name)
+
+
 def build(args, label):
     output = args.output.resolve()
     require(not output.exists() and not output.is_relative_to(ROOT), "new output directory outside checkout required")
@@ -264,20 +291,10 @@ def build(args, label):
         source = temp/"src"
         snapshot(ROOT, source, args.sha)
         files = compile_files(source, temp, label, args.sha)
-        buf = io.BytesIO()
-        with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as archive:
-            archive.write(pack(files))
-        blob = buf.getvalue()
-        checksum = digest(blob)
-        verify(blob, checksum, label, args.sha)
+        blob = compress(files)
+        verify(blob, digest(blob), label, args.sha)
     require(check_source(ROOT, args.sha, args.tag) == oid, "tag changed during build")
-    name = f"broker-{label}-darwin-arm64.tar.gz"
-    output.mkdir(mode=0o700)
-    with (output/name).open("xb") as f:
-        f.write(blob)
-    with (output/(name+".sha256")).open("xb") as f:
-        f.write(f"{checksum}  {name}\n".encode())
-    print(checksum, name)
+    write_archive(output, label, blob)
 
 
 def main():

@@ -1,0 +1,198 @@
+name: Signed macOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing vX.Y.Z tag at protected main
+        type: string
+        required: true
+      sha:
+        description: Approved full commit SHA (current main)
+        type: string
+        required: true
+      publish:
+        description: Publish a previously tested candidate
+        type: boolean
+        default: false
+      candidate_run:
+        description: For publication only, successful candidate run ID
+        type: string
+      digest:
+        description: For publication only, downloaded tar.gz SHA-256 after Gatekeeper test
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+  COMMIT: ${{ inputs.sha }}
+
+concurrency:
+  group: macos-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require explicit authorization before requesting an environment
+        env:
+          SIGNING: ${{ vars.ENABLE_MACOS_SIGNING }}
+          PUBLICATION: ${{ vars.ENABLE_MACOS_PUBLICATION }}
+          PUBLISH: ${{ inputs.publish }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          DIGEST: ${{ inputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = kirich1409/Broker
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_SHA" = "$COMMIT"
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || exit 1
+          test "${#TAG}" -le 64
+          if [[ "$PUBLISH" == true ]]; then
+            test "$PUBLICATION" = true
+            [[ "$CANDIDATE_RUN" =~ ^[1-9][0-9]{0,19}$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]] || exit 1
+            printf 'Publish %s at %s from run %s, SHA-256 %s\n' "$TAG" "$COMMIT" "$CANDIDATE_RUN" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          else
+            test "$PUBLISH" = false
+            test "$SIGNING" = true
+            test -z "$CANDIDATE_RUN$DIGEST"
+          fi
+  build:
+    needs: preflight
+    if: >-
+      ${{ github.repository == 'kirich1409/Broker' && github.ref == 'refs/heads/main' &&
+          github.ref_protected && github.sha == inputs.sha && !inputs.publish &&
+          !inputs.candidate_run && !inputs.digest && vars.ENABLE_MACOS_SIGNING == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      oid: ${{ steps.build.outputs.oid }}
+      digest: ${{ steps.build.outputs.digest }}
+      attempt: ${{ steps.build.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          oid=$(/usr/bin/python3 -I -B scripts/release_gate.py source)
+          make verify
+          go mod download
+          out="$RUNNER_TEMP/unsigned"
+          GOROOT="$(go env GOROOT)" python3 -B scripts/release.py build --tag "$TAG" --sha "$COMMIT" --output "$out"
+          EXPECTED_OID="$oid" /usr/bin/python3 -I -B scripts/release_gate.py source
+          digest=$(shasum -a 256 "$out"/*.tar.gz | cut -d ' ' -f 1)
+          printf 'oid=%s\ndigest=%s\nattempt=%s\n' "$oid" "$digest" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-${{ steps.build.outputs.oid }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/unsigned/*.tar.gz
+            ${{ runner.temp }}/unsigned/*.tar.gz.sha256
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
+
+  sign:
+    needs: build
+    if: ${{ !inputs.publish && vars.ENABLE_MACOS_SIGNING == 'true' && github.ref_protected && github.ref == 'refs/heads/main' }}
+    environment: macos-signing
+    permissions:
+      contents: read
+      actions: read
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      EXPECTED_OID: ${{ needs.build.outputs.oid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch this run's verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: /usr/bin/python3 -I -B scripts/release_gate.py download
+      - name: Sign and notarize without executing the payload
+        id: sign
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          DEVELOPER_ID_SHA1: ${{ vars.DEVELOPER_ID_SHA1 }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY_BASE64: ${{ secrets.ASC_KEY_BASE64 }}
+        run: /usr/bin/python3 -I -B scripts/sign_release.py sign
+      - name: Verify the final package without signing credentials
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          DIGEST: ${{ steps.sign.outputs.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/candidate/broker-$TAG-darwin-arm64.tar.gz"
+          /usr/bin/python3 -B scripts/release.py verify --sha "$COMMIT" --tag "$TAG" --archive "$archive" --sha256 "$DIGEST"
+          /usr/bin/python3 -I -B scripts/sign_release.py verify
+          /usr/bin/python3 -I -B scripts/release_gate.py source
+          printf 'Candidate %s at %s, SHA-256 %s\n' "$TAG" "$COMMIT" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ needs.build.outputs.oid }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/candidate/*.tar.gz
+            ${{ runner.temp }}/candidate/*.tar.gz.sha256
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: preflight
+    if: >-
+      ${{ github.repository == 'kirich1409/Broker' && github.ref == 'refs/heads/main' &&
+          github.ref_protected && github.sha == inputs.sha && inputs.publish &&
+          inputs.candidate_run && inputs.digest && vars.ENABLE_MACOS_PUBLICATION == 'true' }}
+    environment: macos-publication
+    permissions:
+      actions: read
+      contents: write
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify and publish the approved candidate without executing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          DIGEST: ${{ inputs.digest }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+        run: /usr/bin/python3 -I -B scripts/release_gate.py publish
