@@ -86,7 +86,14 @@ func (s *Store) page(ctx context.Context, where string, args []any, limit int) (
 		}
 		p.Jobs = append(p.Jobs, j)
 	}
-	return p, rows.Err()
+	if err := rows.Close(); err != nil {
+		return p, err
+	}
+	if err := rows.Err(); err != nil {
+		return p, err
+	}
+	attachShadow(ctx, s.reader, p.Jobs)
+	return p, nil
 }
 
 type Bucket struct {
@@ -95,6 +102,7 @@ type Bucket struct {
 	Failed  int `json:"failed"`
 }
 type Metrics struct {
+	Shadow       *ShadowMetrics `json:"memory-shadow,omitempty"`
 	From         int64          `json:"from"`
 	To           int64          `json:"to"`
 	Total        int            `json:"total"`
@@ -149,5 +157,9 @@ func (s *Store) Metrics(ctx context.Context, f Filter) (Metrics, error) {
 			b.Failed += n
 		}
 	}
-	return m, rows.Err()
+	if err := rows.Err(); err != nil {
+		return m, err
+	}
+	m.Shadow = shadowMetrics(ctx, tx, where, args, m.Runs)
+	return m, nil
 }

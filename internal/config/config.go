@@ -67,7 +67,11 @@ type Provider struct {
 	Command      string              `toml:"command"`
 	Args         []string            `toml:"args,omitempty"`
 }
+type Telemetry struct {
+	Memory bool `toml:"memory" json:"memory"`
+}
 type Profile struct {
+	Telemetry Telemetry           `toml:"telemetry" json:"telemetry"`
 	Admission Admission           `toml:"admission" json:"admission"`
 	Pools     map[string]Pool     `toml:"pools" json:"pools"`
 	Workloads map[string]Workload `toml:"workloads" json:"workloads"`
@@ -81,6 +85,7 @@ type Profile struct {
 
 func defaults() Profile {
 	return Profile{
+		Telemetry: Telemetry{Memory: true},
 		Admission: Admission{Policy: "concurrency", QueueLimit: 64},
 		Timeouts:  Timeouts{MaxExecution: "60m"},
 		Artifacts: Artifacts{Retention: "24h", QuotaBytes: 10 << 30},

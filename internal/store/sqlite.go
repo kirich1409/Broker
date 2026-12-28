@@ -30,7 +30,10 @@ var groupMemorySchema string
 //go:embed migrations/006_resource_memory.sql
 var resourceMemorySchema string
 
-const currentVersion = 6
+//go:embed migrations/007_memory_forecasts.sql
+var forecastSchema string
+
+const currentVersion = 7
 
 type Store struct{ db, reader *sql.DB }
 
@@ -142,6 +145,11 @@ func migrate(db *sql.DB) error {
 		fallthrough
 	case 5:
 		if _, err = tx.Exec(resourceMemorySchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 6:
+		if _, err = tx.Exec(forecastSchema); err != nil {
 			return err
 		}
 	case currentVersion:

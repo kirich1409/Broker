@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 )
 
@@ -123,6 +124,9 @@ func monitorMemory(leader job.ProcessIdentity) func() *job.GroupMemory {
 				}
 				if r, ok := readRound(leader, members, footprint, inspectMember); ok {
 					r.record(&s, at, time.Now())
+					if level := host.Pressure(); level != nil && (s.MaxPressure == nil || *level > *s.MaxPressure) {
+						s.MaxPressure = level
+					}
 					snapshot := s
 					latest.Store(&snapshot)
 				}

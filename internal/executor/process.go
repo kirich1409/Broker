@@ -45,10 +45,10 @@ func (r *Result) fail(reason string) {
 
 func Run(dir, id string, req job.SubmitRequest, record func(job.ProcessIdentity) error) (result Result) {
 
-	return RunContext(context.Background(), time.Hour, dir, id, req, record)
+	return RunContext(context.Background(), time.Hour, dir, id, req, true, record)
 }
 
-func RunContext(parent context.Context, timeout time.Duration, dir, id string, req job.SubmitRequest, record func(job.ProcessIdentity) error) (result Result) {
+func RunContext(parent context.Context, timeout time.Duration, dir, id string, req job.SubmitRequest, memory bool, record func(job.ProcessIdentity) error) (result Result) {
 	result.fail("output_unavailable")
 	logs := filepath.Join(dir, "jobs", id)
 	if err := os.MkdirAll(logs, 0700); err != nil {
@@ -136,7 +136,7 @@ func RunContext(parent context.Context, timeout time.Duration, dir, id string, r
 	_, execErr := execStatus.Read(marker[:])
 	// The close-on-exec pipe keeps the gate's footprint out of the samples.
 	var finishMemory func() *job.GroupMemory
-	if permitErr == nil && execErr == io.EOF {
+	if memory && permitErr == nil && execErr == io.EOF {
 		finishMemory = monitorMemory(identity)
 	}
 	waitErr := cmd.Wait()
