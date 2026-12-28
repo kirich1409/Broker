@@ -147,6 +147,32 @@ ACQ=$(printf '%s' "$OFFER" | python3 -c 'import json,sys; print(json.load(sys.st
 
 Отдельные методы Unix API для панели — `v1.overview`, `v1.watch` с `after`, `v1.jobs`, `v1.metrics`, `v1.settings` и `v1.apply`. У истории диапазон по времени приёма `[from,to)` в миллисекундах, по умолчанию 24 часа, максимум 366 дней. Фильтры `pool`, `workload`, `task-id`, `state`. Для следующей страницы передайте `next` как `before`, размер `limit` от 1 до 100. В `apply` передайте `version` из `settings.config` и изменённые разделы целиком. Сначала используйте `preview=true`. При `config_conflict` перечитайте настройки. HTTP-панель не предоставляет исполнение команд, чтение логов, файлов или талонов.
 
+## История аренд в панели
+
+Оба метода чтения доступны через Unix API и через GET в локальной сессии панели. Они не обращаются к устройствам и не продлевают аренду.
+
+| Метод | Параметры | Ответ |
+|---|---|---|
+| `v1.leases` · `/api/v1/leases` | `from`, `to`, `acquire-id`, `undated`, `before`, `limit` | `leases` — сводки по убыванию `leases.sequence`. Передайте `next` как `before`. |
+| `v1.lease-events` · `/api/v1/leases/{acquire-id}` | Обязательный `acquire-id` в Unix API или в пути HTTP, затем `after`, `limit` | `lease` — сводка, `events` — события по возрастанию `lease_events.sequence`. Передайте `next` как `after`. |
+
+У каждой страницы от 1 до 100 строк по `limit`, по умолчанию до 25. В конце списка `next` отсутствует. Курсор исключает уже прочитанную строку. Сохраняйте границы периода при перелистывании. Изменения состояния аренды не меняют её номер в списке. Карточка содержит хронологию за всё время, даже если отдельные события выходят за период списка.
+
+Период списка — `[from,to)` в миллисекундах Unix по `accepted-at-ms` из сохранённого статуса. При отсутствии этой метки используется первое событие постановки в очередь. По умолчанию выбираются сутки, максимум 366 дней. Для заявок без обеих меток используйте `undated=true` без границ периода. Фильтр `acquire-id` выбирает точное совпадение в пределах выборки.
+
+Сводка содержит `sequence`, публичный `acquire-id`, необязательный `task-id`, `state`, причину `reason` при её наличии, `accepted-at-ms`, число событий `events` и интервалы из таблицы ниже. Событие содержит `sequence`, `at-ms`, `kind`, `state`, при наличии `reason` и `expires-at-ms`. Поля `resources` и `jobs` — только количества после события. Список задач во время аренды не показывает фактическую активность устройства.
+
+| Поле | Интервал по событиям `kind=state` |
+|---|---|
+| `wait-ms` | Ожидание от `queued` до `offered` |
+| `reserved-ms` | Весь резерв от `offered` до первого терминального состояния |
+| `lease-ms` | Право доступа от `granted` до начала `releasing` |
+| `cleanup-ms` | Очистка от `releasing` до первого терминального состояния |
+
+Терминальные состояния — `released`, `failed`, `cancelled`, `expired`, `interrupted`. При пропуске границы, незавершённом интервале или отрицательной разности поле равно `null`. Время доступа и очистки входит в резерв. События продления, смены ресурсов и привязки задач не подменяют переходы. Для старых заявок без журнала список событий пуст.
+
+Веб-панель не получает сохранённый `record`, талон, хеш талона, параметры подключения и имена ресурсов из журнала. Из HTTP-ответов по задачам исключены пути артефактов. Варианты выбора ресурсов и диагностические строки экземпляров остаются в Unix API.
+
 ## История аренд в SQLite
 
 Журнал `lease_events` в `broker.sqlite` доступен начиная со схемы 4. При переходе на схему 5 сохраняются журнал и прежние итоговые записи `leases`. Время переходов до появления журнала неизвестно. В `lease_holds` находятся только действующие блокировки.
@@ -169,11 +195,16 @@ WITH steps AS (
     min(at_ms) FILTER (WHERE state='offered') AS offered,
     min(at_ms) FILTER (WHERE state='granted') AS granted,
     min(at_ms) FILTER (WHERE state='releasing') AS releasing,
-    min(at_ms) FILTER (WHERE state='released') AS released
+    min(at_ms) FILTER (WHERE state IN
+      ('released','cancelled','failed','expired','interrupted')) AS terminal
   FROM lease_events WHERE kind='state' GROUP BY acquire_id
 )
-SELECT acquire_id, offered-queued AS wait_ms, releasing-granted AS lease_ms,
-       released-releasing AS cleanup_ms FROM steps;
+SELECT acquire_id,
+       CASE WHEN offered>=queued THEN offered-queued END AS wait_ms,
+       CASE WHEN terminal>=offered THEN terminal-offered END AS reserved_ms,
+       CASE WHEN releasing>=granted THEN releasing-granted END AS lease_ms,
+       CASE WHEN terminal>=releasing THEN terminal-releasing END AS cleanup_ms
+FROM steps;
 ```
 
 ### Давление памяти и swap на Mac в `v1.overview`

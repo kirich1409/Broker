@@ -32,9 +32,14 @@ const labels = {
   succeeded:'Успешно', failed:'Ошибка', timed_out:'Таймаут', cancelled:'Отменено',
   interrupted:'Прервано', free:'Свободно', cold:'Готов к запуску', unavailable:'Недоступно',
   offline:'Нет связи', empty:'Нет устройств', busy:'Занято', offered:'Предложено',
-  preparing:'Подготовка', granted:'Выдано', releasing:'Очистка', quarantined:'Изолировано'
+  preparing:'Подготовка', granted:'Выдано', releasing:'Очистка', quarantined:'Изолировано',
+  expired:'Истекло', released:'Возвращено', unknown:'Неизвестно'
 }
 const reasons = {
+  released:'Возврат по запросу', offer_expired:'Предложение не подтверждено вовремя',
+  ttl_expired:'Истёк срок аренды', prepare_failed:'Не удалось подготовить ресурс',
+  prepare_timeout:'Истекло время подготовки', storage_failure:'Сбой хранилища',
+  reconciliation_failed:'Не удалось подтвердить аренду после перезапуска', unknown:'Причина неизвестна',
   workspace_busy:'Рабочий каталог занят', pool_full:'Все слоты пула заняты',
   device_unavailable:'Ожидание устройства', workspace_changed:'Поменялся каталог запуска',
   execution_timeout:'Истекло время выполнения', nonzero_exit:'Ненулевой код завершения',
@@ -67,7 +72,7 @@ function elapsed(ms) {
 const size = n => n==null ? '—' : n>=1073741824 ? num(n/1073741824)+' ГиБ' :
   (n>=1048576 ? num(n/1048576)+' МиБ' : (n>=1024?num(n/1024)+' КиБ':n+' Б'))
 function badge(state) {
-  const tone = ['succeeded','free','granted'].includes(state) ? 'good' :
+  const tone = ['succeeded','free','granted','released'].includes(state) ? 'good' :
     ['queued','offered','preparing','releasing'].includes(state) ? 'warn' :
     ['running','starting','publishing','busy'].includes(state) ? 'run' :
     ['failed','timed_out','interrupted','quarantined','offline'].includes(state) ? 'bad' : ''
@@ -99,7 +104,7 @@ async function api(path,body) {
     const data = await r.json().catch(()=>({}))
     let msg = reason(data.reason)||'Не удалось получить данные'
     if (data.reason==='invalid_params' && data.message) msg+=' '+data.message.replace('invalid parameters: ','')
-    throw new Error(msg)
+    throw Object.assign(new Error(msg),{status:r.status})
   }
   return r.json()
 }
@@ -128,6 +133,7 @@ function schedule(){
 }
 async function refresh(){
   if(stopped)return
+  if(page==='history'&&!$('#lease-filter-error').hidden)return
   if (refreshing) {dirty=true;return}
   refreshing=true
   const now=++epoch
@@ -140,9 +146,17 @@ async function refresh(){
     if (now!==epoch) return
     error('')
     render()
+    rollbackPage=null
     $('#stamp').textContent='Обновлено в '+clock(Date.now())
     live(true)
-  } catch(e) {if(now===epoch){error(e.message);live(false)}}
+  } catch(e) {
+    if(now===epoch){
+      rollbackPage?.()
+      rollbackPage=null
+      error(e.message)
+      if(!e.status||e.status>=500)live(false)
+    }
+  }
   finally {
     $('#refresh').disabled=stopped
     refreshing=false
@@ -150,6 +164,7 @@ async function refresh(){
   }
 }
 function route() {
+  detailVersion++
   const name=location.hash.slice(1)
   page=Object.hasOwn(sections,name)?name:'overview'
   epoch++
@@ -203,10 +218,10 @@ function chart(m,overviewMode) {
 
 function jobTable(jobs,compact=false) {
   if(!jobs.length)return empty('blank','Нет задач',compact?'Здесь появятся команды, отправленные через брокер.':'Попробуйте изменить период или фильтры.')
-  return `<div class="scroller"><table class="${compact?'compact':''}">
+  return `<div class="scroller"><table class="${compact?'compact':'history-table'}">
     <thead><tr><th>Задача</th><th>Статус</th><th class="optional">Класс</th>
-    ${compact?'':'<th>Пул</th><th>Принята</th><th>Ожидание</th>'}
-    <th>${compact?'Время':'Выполнение'}</th>${compact?'':'<th>Пик RSS</th>'}<th class="optional"></th></tr></thead>
+    ${compact?'':'<th>Принята</th><th>Ожидание</th>'}
+    <th>${compact?'Время':'Выполнение'}</th>${compact?'':'<th>Прогноз → Пик группы</th>'}<th class="optional"></th></tr></thead>
     <tbody>${jobs.map(j=>{
       const wait=j['wait-ms']??(Date.now()-j['accepted-at-ms'])
       const duration=j['duration-ms']??(j['started-at-ms']&&!j['finished-at-ms']?Date.now()-j['started-at-ms']:null)
@@ -215,10 +230,10 @@ function jobTable(jobs,compact=false) {
       return `<tr data-id="${esc(j['job-id'])}"><td><button class="name plain" data-job="${esc(j['job-id'])}">${esc(j['task-id']||j.tool)}</button>
         <small class="mono">${esc(j['job-id'].slice(0,12))}</small></td>
         <td>${badge(j.state)}${details?`<small>${esc(details)}</small>`:''}</td>
-        <td class="optional"><span class="tag">${esc(j.workload)}</span></td>
-        ${compact?'':`<td>${esc(j.pool)}</td><td>${stamp(j['accepted-at-ms'])}</td><td>${elapsed(wait)}</td>`}
-        <td data-since="${since}">${elapsed(compact&&j.state==='queued'?wait:duration)}</td>
-        ${compact?'':`<td>${size(j['peak-rss-bytes'])}</td>`}<td class="optional">${icon('right')}</td></tr>`
+        <td class="optional" data-label="Класс и пул"><span class="tag">${esc(j.workload)}</span>${compact?'':`<small>${esc(j.pool)}</small>`}</td>
+        ${compact?'':`<td data-label="Принята">${stamp(j['accepted-at-ms'])}</td><td data-label="Ожидание">${elapsed(wait)}</td>`}
+        <td data-label="Выполнение" data-since="${since}">${elapsed(compact&&j.state==='queued'?wait:duration)}</td>
+        ${compact?'':`<td data-label="Прогноз → Пик группы" class="ram-cell">${memoryCell(j)}</td>`}<td class="optional">${icon('right')}</td></tr>`
     }).join('')}</tbody></table></div>`
 }
 
@@ -240,7 +255,7 @@ function providers(s) {
     <div><div class="name">${esc(r.provider)}</div>
     <div class="sub">${[r.type,...(r.tags||[])].filter(Boolean).map(esc).join(' · ')||'Провайдер'}</div></div>${badge(r.state)}</div>`)
   const requests=s.requests.map(r=>`<div class="resource">
-    ${symbol('clock')}<div><div class="name">${esc(r['task-id']||r['acquire-id'].slice(0,12))}</div>
+    ${symbol('clock')}<div><button class="name plain" data-lease="${esc(r['acquire-id'])}">${esc(r['task-id']||r['acquire-id'].slice(0,12))}</button>
     <div class="sub">${r['in-use']?'Используется командой':r['expires-at']&&r.state==='granted'?'До '+clock(r['expires-at']):r['confirm-by']?'Подтвердить до '+clock(r['confirm-by']):esc(reason(r.reason))}</div></div>
     ${badge(r.state)}</div>`)
   const body=resources.length?`<div class="card-body">${resources.join('')}</div>`:
@@ -272,11 +287,38 @@ async function overview() {
   }
 }
 
-let cursor=0,previous=[],filter={}
+let cursor=0,previous=[],filter={},historyKind='jobs',rollbackPage=null,detailVersion=0
+function changeHistory(kind){
+  if(kind===historyKind)return
+  historyKind=kind
+  for(const node of $$('[data-history]')){
+    node.classList.toggle('selected',node.dataset.history===kind)
+    node.setAttribute('aria-pressed',String(node.dataset.history===kind))
+  }
+  const period=$('#filters').elements.period
+  if(period.value==='undated')period.value='24'
+  for(const el of $$('#filters [data-for]'))el.hidden=el.disabled=el.dataset.for!==kind
+  $('#report').innerHTML=''
+  readFilters()
+  refresh()
+}
 function readFilters(){
+  epoch++
+  detailVersion++
+  rollbackPage=null
   const q=Object.fromEntries(new FormData($('#filters')))
   const to=Date.now()+1
-  filter={...q,from:to-Number(q.period)*3600000,to}
+  filter=q.period==='undated'?{...q,undated:true}:{...q,from:to-Number(q.period)*3600000,to}
+  if(q['acquire-id']!=null)filter['acquire-id']=q['acquire-id'].trim()
+  const invalid=!!filter['acquire-id']&&!/^acq_[A-Za-z0-9_-]{1,120}$/.test(filter['acquire-id'])
+  const id=$('#filters').elements['acquire-id']
+  id.setAttribute('aria-invalid',String(invalid))
+  $('#lease-filter-error').hidden=!invalid
+  if(invalid){
+    error('')
+    $('#report').replaceChildren()
+    id.focus()
+  }
   delete filter.period
   cursor=0
   previous=[]
@@ -293,6 +335,7 @@ function stateOptions(){
 }
 async function report(){
   const q=new URLSearchParams(filter)
+  if(historyKind==='leases')return leaseReport(q)
   const [v,m,p]=await Promise.all([api('settings'),api('metrics?'+q),api('jobs?'+q+'&before='+cursor)])
   const metrics=metric('Запуски','activity','',m.runs)+metric('Среднее ожидание','queue','amber',elapsed(m['mean-wait-ms']))+
     metric('Среднее выполнение','clock','blue',elapsed(m['mean-duration-ms']))+
@@ -302,9 +345,6 @@ async function report(){
   const status=card('По статусу',`<div class="card-body outcomes">
     ${outcomes||'<p class="muted">Нет данных за выбранный период</p>'}</div>
     <div class="footer">RSS измерен у ${m.measured} из ${m.runs} запусков. Учитывается основной процесс.</div>`)
-  const pager=`<div class="pagination"><button type="button" id="prev" ${previous.length?'':'disabled'}>Назад</button>
-    <span>Страница ${previous.length+1} · Всего ${num(m.total)}</span>
-    <button type="button" id="next" ${p.next?'':'disabled'}>Далее</button></div>`
   return ()=>{
     for(const [key,field,hint] of [['workload','workloads','Все классы'],['pool','pools','Все пулы']]){
       const el=$('#filters').elements[key]
@@ -313,21 +353,218 @@ async function report(){
     }
     $('#report').innerHTML=`<div class="stack"><div class="stats">${metrics}</div>
       <div class="columns">${chart(m,false)}${status}</div>
-      ${card('История задач',jobTable(p.jobs)+pager)}</div>`
-    $('#prev').onclick=()=>{cursor=previous.pop()||0;refresh()}
-    $('#next').onclick=()=>{previous.push(cursor);cursor=p.next;refresh()}
+      ${memorySummary(m)}
+      ${card('История задач',jobTable(p.jobs)+pager(p.next,m.total))}</div>`
+    bindPager(p.next)
   }
+}
+
+function pager(next,total){
+  return `<div class="pagination"><button type="button" id="prev" ${previous.length?'':'disabled'}>Назад</button>
+    <span>Страница ${previous.length+1}${total==null?'':' · Всего '+num(total)}</span>
+    <button type="button" id="next" ${next?'':'disabled'}>Далее</button></div>`
+}
+function bindPager(next){
+  const turn=back=>{
+    detailVersion++
+    const saved=cursor, stack=[...previous]
+    rollbackPage=()=>{
+      cursor=saved
+      previous=stack
+      $('#prev').disabled=!previous.length
+      $('#next').disabled=!next
+    }
+    if(back)cursor=previous.pop()||0
+    else{previous.push(cursor);cursor=next}
+    $('#prev').disabled=$('#next').disabled=true
+    refresh()
+    $('#filters').scrollIntoView({block:'start'})
+  }
+  $('#prev').onclick=()=>turn(true)
+  $('#next').onclick=()=>turn(false)
+}
+
+async function leaseReport(q){
+  const p=await api('leases?'+q+'&before='+cursor)
+  const hint=filter.undated?'В этих записях нет даты поступления.':'По дате поступления. Для старых записей без даты выберите «Без даты».'
+  const table=p.leases.length?`<div class="scroller"><table class="history-table leases">
+    <thead><tr><th>Заявка</th><th>Статус</th><th>Поступила</th><th>Ожидание</th>
+    <th>Резерв</th><th>После выдачи</th><th>Очистка</th><th></th></tr></thead>
+    <tbody>${p.leases.map(l=>{
+      const id=l['acquire-id']
+      return `<tr data-lease="${esc(id)}">
+        <td><button class="name plain" data-lease="${esc(id)}">${esc(l['task-id']||id.slice(0,12))}</button>
+          <small class="mono">${esc(l['task-id']?id.slice(0,12):id.slice(12))}</small></td>
+        <td>${badge(l.state)}${l.reason?`<small>${esc(reason(l.reason))}</small>`:''}</td>
+        <td data-label="Поступила">${stamp(l['accepted-at-ms'])}${!l.events?'<small>Без событий</small>':''}</td>
+        <td data-label="Ожидание">${elapsed(l['wait-ms'])}</td><td data-label="Резерв">${elapsed(l['reserved-ms'])}</td>
+        <td data-label="После выдачи">${elapsed(l['lease-ms'])}</td><td data-label="Очистка">${elapsed(l['cleanup-ms'])}</td>
+        <td>${icon('right')}</td></tr>`
+    }).join('')}</tbody></table></div>`:empty('clock','Нет аренд','Измените период или проверьте ID аренды.')
+  return ()=>{
+    $('#report').innerHTML=card('История аренд',`<p class="sub">${hint}</p>${table}
+      <div class="footer">Резерв длится с предложения до освобождения ресурса. Время после выдачи входит в резерв. Активность на устройстве не измеряется.</div>
+      ${pager(p.next)}`)
+    bindPager(p.next)
+  }
+}
+
+function eventLine(e){
+  const action={renewed:'Срок продлён',resources:'Состав ресурсов изменён',jobs:'Связанные задачи изменены',unknown:'Другое событие'}[e.kind]
+  const at=stamp(e['at-ms'])+'.'+String(e['at-ms']%1000).padStart(3,'0')
+  const expiry=e.state==='granted'&&e['expires-at-ms']&&!e.jobs?' · До '+stamp(e['expires-at-ms']):''
+  return `<li data-sequence="${e.sequence}"><div class="between">${badge(e.state)}<time>${at}</time></div>
+    ${action?`<strong>${esc(action)}</strong>`:''}${e.reason?`<p>${esc(reason(e.reason))}</p>`:''}
+    <p class="muted">Ресурсов ${num(e.resources)} · Связанных задач ${num(e.jobs)}${expiry}</p></li>`
+}
+async function leaseDetail(id,version){
+  const url='leases/'+encodeURIComponent(id)
+  const p=await api(url)
+  if(version!==detailVersion)return
+  const l=p.lease
+  const fields=[
+    ['ID аренды',`<code>${esc(id)}</code>`],['Общая задача',esc(l['task-id']||'—')],
+    ['Статус',badge(l.state)],['Причина',esc(reason(l.reason)||'—')],['Поступила',stamp(l['accepted-at-ms'])],
+    ['До предложения',elapsed(l['wait-ms'])],['Весь резерв',elapsed(l['reserved-ms'])],
+    ['После выдачи',elapsed(l['lease-ms'])],['Очистка',elapsed(l['cleanup-ms'])]
+  ]
+  showDialog('Сведения об аренде',`<div class="stack">${list(fields)}
+    <p class="sub">Срок после выдачи заканчивается с началом очистки. Время работы на устройстве неизвестно. Прочерк означает, что одна из границ интервала ещё не зафиксирована.</p>
+    <section><div class="between"><h3>Хронология</h3><span class="badge">${num(l.events)}</span></div>
+    <div id="timeline" aria-live="polite"></div></section>
+    <div class="between"><button id="copy">${icon('copy')} Скопировать ID</button><button class="primary" data-close>Закрыть</button></div></div>`)
+  copyID(id)
+  const timeline=$('#timeline')
+  const back=[]
+  function events(data,after){
+    timeline.innerHTML=data.events.length?`<ol class="timeline">${data.events.map(eventLine).join('')}</ol>
+      ${data.next||back.length?`<div class="pagination"><button id="earlier-events" ${back.length?'':'disabled'}>Назад</button>
+      <span>Страница ${back.length+1}</span><button id="more-events" ${data.next?'':'disabled'}>Далее</button></div>`:''}`:
+      empty('history','Нет записей журнала','Для этой заявки даты переходов неизвестны.')
+    async function turn(next){
+      const offset=next?data.next:back.at(-1)
+      const buttons=[...timeline.querySelectorAll('button')]
+      for(const b of buttons)b.disabled=true
+      try{
+        const result=await api(url+'?after='+offset)
+        if(version!==detailVersion||!timeline.isConnected||!$('#detail').open)return
+        if(next)back.push(after)
+        else back.pop()
+        events(result,offset)
+        timeline.scrollIntoView({block:'start'})
+      }catch(e){if(version===detailVersion){events(data,after);toast(e.message)}}
+    }
+    const more=timeline.querySelector('#more-events')
+    if(more){
+      more.onclick=()=>turn(true)
+      timeline.querySelector('#earlier-events').onclick=()=>turn(false)
+    }
+  }
+  events(p,0)
+}
+
+function copyID(id){
+  $('#copy').onclick=async()=>{await navigator.clipboard.writeText(id);$('#copy').textContent='ID скопирован'}
 }
 
 function showDialog(title,html) {
   $('#dialog-title').textContent=title
   $('#content').innerHTML=html
   $('#detail').showModal()
+  $('#detail').scrollTop=0
 }
 const list = fields => `<dl>${fields.map(([name,value])=>`<dt>${esc(name)}</dt><dd>${value}</dd>`).join('')}</dl>`
-async function detail(id) {
-  const j=await api('jobs/'+encodeURIComponent(id))
+const recommendations={start:'Запустить',wait:'Подождать',insufficient:'Недостаточно данных'}
+const explanations={
+  history_short:'Нужно хотя бы три сопоставимых запуска.',
+  history_unavailable:'Не удалось прочитать историю.',
+  shared_jvm_unknown:'Расход общей JVM нельзя уверенно отнести к задаче.',
+  host_unavailable:'Нет свежих данных о свободной памяти и давлении.',
+  instance_growth_unknown:'Неизвестен возможный рост памяти экземпляров.',
+  active_growth_unknown:'Неизвестен возможный рост памяти других задач.',
+  memory_pressure:'На узле повышено давление памяти.',
+  low_headroom:'Прогноз превышает пробный запас памяти.',
+  fits_estimate:'Прогноз укладывается в пробный запас памяти.'
+}
+const pressure=level=>({1:'Обычное',2:'Повышенное',4:'Критическое'})[level]||'Нет данных'
+const signed=n=>n==null?'—':(n>0?'+':n<0?'−':'')+size(Math.abs(n))
+function comparison(j){
+  const f=j['memory-shadow']?.launch
   const memory=j['group-memory']
+  if(f?.outcome==='scored')return signed(f['error-bytes'])
+  if(memory?.quality==='partial')return 'Неполный замер'
+  if(memory?.quality==='unavailable')return 'Нет замеров'
+  if(f?.outcome==='unknown')return 'Исход неизвестен'
+  if(f?.outcome==='pending'&&f['growth-bytes']!=null)return 'Ожидаем замер'
+  if(!f&&j['memory-shadow']?.blocked)return 'Запуск отложен'
+  return f?'Недостаточно данных':'Без прогноза'
+}
+function memoryCell(j){
+  const f=j['memory-shadow']?.launch
+  const peak=j['group-memory']?.['peak-footprint-bytes']
+  const values=f?.['growth-bytes']!=null||peak!=null?`${size(f?.['growth-bytes'])} → ${size(peak)}`:''
+  return `${values}<small class="${f?.['underestimate-bytes']>0?'overflow':''}">${comparison(j)}</small>`
+}
+function memorySummary(m){
+  const z=m['memory-shadow']
+  const head='Прогноз памяти'
+  if(!z||!m.runs&&!z['blocked-unknown'])return card(head,'<div class="card-body muted">Нет данных для сравнения за выбранный период.</div>')
+  const tile=(title,value,note)=>`<div><span>${title}</span><b>${value}</b><small>${note}</small></div>`
+  const coverage=z.coverage==null?'—':num(z.coverage*100)+' %'
+  const note=`Ожидают замера · ${num(z.pending)} &nbsp; Исход неизвестен · ${num(z.unknown)} &nbsp; Первые блокировки без оценки · ${num(z['blocked-unknown'])}`
+  return card(head,`<div class="card-body ram-stats" id="memory-summary">
+    ${tile('С прогнозом',coverage,`${num(z.forecasted)} из ${num(m.runs)} запусков`)}
+    ${tile('Средняя ошибка',size(z['mean-absolute-error-bytes']),`По модулю · сравнений ${num(z.scored)}`)}
+    ${tile('Средняя недооценка',size(z['mean-underestimate-bytes']),`Только заниженные · ${num(z.underestimated)}`)}
+    ${tile('Давление выше нормы',z['pressure-measured']?num(z['elevated-pressure']):'—',`С замером узла · ${num(z['pressure-measured'])}`)}
+    </div><div class="footer">${note}</div>`,'<span class="badge">Теневой режим</span>')
+}
+
+function memoryDetail(j){
+  const shadow=j['memory-shadow'],m=j['group-memory']
+  const f=shadow?.launch,b=shadow?.blocked
+  const explain=item=>`<strong>${esc(recommendations[item.decision]||'Нет рекомендации')}</strong> · ${esc(explanations[item.reason]||'Причина неизвестна.')}`
+  const readings=[
+    ['Прогноз прироста',size(f?.['growth-bytes'])],
+    ['Пик группы',size(m?.['peak-footprint-bytes'])],
+    ['Факт минус прогноз',comparison(j)]
+  ]
+  const stats=readings.map(([label,value])=>`<div><span>${label}</span><b>${value}</b></div>`).join('')
+  const h=f?.host
+  const fields=f?[
+    ['Момент решения',stamp(f['at-ms'])],
+    ['Прошлых запусков',f.samples==null?'—':num(f.samples)],
+    ['Метод',`<code>${esc(f.version)}</code>`],
+    ['Свободно на узле',size(h?.['free-bytes'])],
+    ['Пробный запас ОС',size(h?.['reserve-bytes'])],
+    ['Рост экземпляров',size(h?.['instance-growth-bytes'])],
+    ['Других занятых слотов',h?.['other-jobs']??'—'],
+    ['Давление до запуска',pressure(h?.['pressure-level'])]
+  ]:[]
+  if(f?.outcome==='scored')fields.push(['Недооценка',size(f['underestimate-bytes'])])
+  if(m) {
+    const coverage=m.quality==='sampled'?'По выборке':m.quality==='partial'?'Неполные данные':'Нет данных'
+    fields.push(['Покрытие',coverage],['Замеры',`Учтено ${num(m.samples)}, пропущено ${num(m.missed)}`],
+      ['Давление при работе',pressure(m['max-pressure-level'])],
+      ['Общие процессы',m['shared-attribution']==='ambiguous'?'Связь неоднозначна':'Связь неизвестна'])
+    if(m.samples)fields.push(['Процессов на пике',num(m['processes-at-peak'])])
+    if(m['unattributed-peak-bytes']!=null)fields.push(['Пик вне расчёта',`${size(m['unattributed-peak-bytes'])} · процессов ${num(m['unattributed-processes-at-peak'])}`])
+  }
+  return `<section id="memory-detail" class="stack">
+    <div class="between"><h3>Память группы</h3><span class="badge">Теневой режим</span></div>
+    <div class="ram-stats">${stats}</div>
+    ${f?`<div class="ram-note">${explain(f)}<p>Рекомендация не меняет очередь.</p></div>`:
+    `<p class="muted">${b&&!j['started-at-ms']?'Команда ещё не запускалась.':'Прогноз перед запуском не записан.'}</p>`}
+    ${b?`<div class="ram-note blocked"><b>Первая блокировка · ${esc(reason(b['blocked-by']))}</b>
+      <p>${stamp(b['at-ms'])} · Прогноз ${size(b['growth-bytes'])}</p>
+      <p>${explain(b)}</p><p>Исход немедленного старта неизвестен.</p></div>`:''}
+    ${fields.length?`<details><summary>Расчёт и качество замеров</summary>${list(fields)}</details>`:''}
+    </section>`
+}
+
+async function detail(id,version) {
+  const j=await api('jobs/'+encodeURIComponent(id))
+  if(version!==detailVersion)return
   const fields=[
     ['Идентификатор',`<code>${esc(id)}</code>`],['Общая задача',esc(j['task-id']||'—')],
     ['Статус',badge(j.state)],['Причина',esc(reason(j.reason)||'—')],['Команда',esc(j.tool)],
@@ -339,23 +576,10 @@ async function detail(id) {
     ['Код завершения',j['exit-code']??'—'],['Сигнал',j.signal??'—'],
     ['Очистка ожидается',j['cleanup-pending']?'Да':'Нет']
   ]
-  if(memory) {
-    const coverage=memory.quality==='sampled'?'По выборке':memory.quality==='partial'?'Неполные данные':'Нет данных'
-    fields.push(
-      ['Пик памяти группы',size(memory['peak-footprint-bytes'])],
-      ['Покрытие',coverage],
-      ['Замеры',`Учтено ${num(memory.samples)}, пропущено ${num(memory.missed)}`]
-    )
-    if(memory.samples) fields.push(['Процессов на пике',num(memory['processes-at-peak'])])
-    fields.push(['Общие процессы',memory['shared-attribution']==='ambiguous'?'Связь неоднозначна':'Связь неизвестна'])
-    if(memory['unattributed-peak-bytes']!=null) fields.push(
-      ['Отдельный пик вне расчёта',`${size(memory['unattributed-peak-bytes'])} · процессов ${num(memory['unattributed-processes-at-peak'])}`]
-    )
-  }
-  showDialog('Сведения о задаче',`<div class="stack">${list(fields)}
+  showDialog('Сведения о задаче',`<div class="stack">${memoryDetail(j)}${list(fields)}
     <div class="between"><button id="copy">${icon('copy')} Скопировать ID</button>
     <button class="primary" data-close>Закрыть</button></div></div>`)
-  $('#copy').onclick=async()=>{await navigator.clipboard.writeText(id);$('#copy').textContent='ID скопирован'}
+  copyID(id)
 }
 
 function field(label,key,value,type='text') {
@@ -470,12 +694,17 @@ async function boot() {
   $('#close').onclick=()=>$('#detail').close()
   $('#refresh').onclick=()=>{if(page==='history')readFilters();refresh()}
   document.addEventListener('click',event=>{
-    const node=event.target.closest('button,tr[data-id]')
+    const node=event.target.closest('button,tr[data-id],tr[data-lease]')
     if(!node)return
     const d=node.dataset
     if('close' in d)$('#detail').close()
-    if(d.id||d.job)detail(d.id||d.job).catch(e=>error(e.message))
-    if(d.tab){activeTab=d.tab;refresh()}
+    if(d.id||d.job||d.lease){
+      const version=++detailVersion
+      const open=d.lease?leaseDetail:detail
+      open(d.lease||d.id||d.job,version).catch(e=>{if(version===detailVersion)error(e.message)})
+    }
+    if(d.history)changeHistory(d.history)
+    if(d.tab){detailVersion++;activeTab=d.tab;refresh()}
     if(d.state){$('#filters').elements.state.value=d.state;readFilters();refresh()}
     if(d.add)$('#'+d.add).insertAdjacentHTML('beforeend',editLine(d.add,'',null,poolNames()))
     if('remove' in d){node.closest('.form-line').remove();updatePools()}

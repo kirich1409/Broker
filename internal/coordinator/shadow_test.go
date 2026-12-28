@@ -22,8 +22,20 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// Tests that assert exact observations must not depend on host load or WAL
+// latency. Test the production deadline separately with a zero budget.
+func setForecastBudget(t *testing.T, c *Coordinator, budget time.Duration) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.forecastBudget != 25*time.Millisecond {
+		t.Fatalf("unexpected production forecast budget: %s", c.forecastBudget)
+	}
+	c.forecastBudget = budget
+}
+
 func TestShadowDoesNotChangeConcurrency(t *testing.T) {
-	for _, mode := range []string{"enabled", "disabled", "broken"} {
+	for _, mode := range []string{"enabled", "disabled", "broken", "expired"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			dir, root, other := t.TempDir(), t.TempDir(), t.TempDir()
@@ -40,6 +52,11 @@ func TestShadowDoesNotChangeConcurrency(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
+			if mode == "expired" {
+				setForecastBudget(t, c, 0)
+			} else {
+				setForecastBudget(t, c, 5*time.Second)
+			}
 			if mode == "broken" {
 				db, err := sql.Open("sqlite3", filepath.Join(dir, "broker.sqlite"))
 				if err != nil {
@@ -82,8 +99,8 @@ func TestShadowDoesNotChangeConcurrency(t *testing.T) {
 				if sh := status(d.ID).Shadow; sh == nil || sh.Blocked == nil || sh.Blocked.BlockedBy != d.Reason {
 					t.Fatal(sh)
 				}
-			} else if waiting.Shadow != nil {
-				t.Fatal(waiting.Shadow)
+			} else if waiting.Shadow != nil || status(d.ID).Shadow != nil {
+				t.Fatal("unexpected blocked forecast", mode)
 			}
 			if err = os.WriteFile(filepath.Join(root, "permit"), nil, 0600); err != nil {
 				t.Fatal(err)
@@ -112,7 +129,11 @@ func TestShadowDoesNotChangeConcurrency(t *testing.T) {
 				}
 			}
 			m, err := c.Metrics(t.Context(), store.Filter{})
-			if err != nil || m.Runs != 3 || m.Shadow == nil || (m.Shadow.Blocked == 2) != (mode == "enabled") {
+			wantBlocked := 0
+			if mode == "enabled" {
+				wantBlocked = 2
+			}
+			if err != nil || m.Runs != 3 || m.Shadow == nil || m.Shadow.Blocked != wantBlocked {
 				t.Fatal(mode, m, err)
 			}
 		})
@@ -125,6 +146,7 @@ func TestShadowWaitStillRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	setForecastBudget(t, c, 5*time.Second)
 	require := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -134,7 +156,7 @@ func TestShadowWaitStillRuns(t *testing.T) {
 	req := job.SubmitRequest{Workload: "build", Root: t.TempDir(), CWD: ".", Argv: []string{"/usr/bin/true"}}
 	// Three synthetic samples that cannot fit on a test Mac. They exercise
 	// the real forecast path without allocating any additional memory.
-	for range 3 {
+	for i := range 3 {
 		req.RequestID = job.ID("baseline")
 		digest, err := req.Normalize()
 		require(err)
@@ -143,7 +165,12 @@ func TestShadowWaitStillRuns(t *testing.T) {
 		r, err := c.db.Enqueue(resolved, digest, scheduler.Claim{Pool: "compute", Root: w.Root}, time.Minute)
 		require(err)
 		require(c.db.Reserve(r.ID, 1))
-		c.db.Forecast(r.ID, "", w, req, 0, false)
+		c.db.Forecast(t.Context(), r.ID, "", w, req, 0, false)
+		saved, err := c.Status(r.ID)
+		require(err)
+		if saved.Shadow == nil || saved.Shadow.Launch == nil || saved.Shadow.Launch.Samples == nil || *saved.Shadow.Launch.Samples != i {
+			t.Fatalf("missing forecast or history at synthetic launch %d", i+1)
+		}
 		require(c.db.Start(r.ID, job.ProcessIdentity{PID: 25, PGID: 25, StartUS: 1}))
 		code, ms, at, peak := 0, int64(700), time.Now().UnixMilli(), int64(1<<50)
 		m := &job.GroupMemory{PeakFootprint: &peak, PeakAt: &at, Processes: 1, Samples: 2, Quality: "sampled", Shared: "unknown"}
@@ -162,7 +189,7 @@ func TestShadowWaitStillRuns(t *testing.T) {
 		t.Fatal(j)
 	}
 	f := j.Shadow.Launch
-	if f.Growth == nil || *f.Growth != 1<<50 || f.Outcome != "unknown" || f.Error != nil {
+	if f.Samples == nil || *f.Samples != 3 || f.Growth == nil || *f.Growth != 1<<50 || f.Outcome != "unknown" || f.Error != nil {
 		t.Fatal(f)
 	}
 	if f.Decision != "wait" && f.Reason != "host_unavailable" {

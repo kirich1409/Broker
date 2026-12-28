@@ -39,6 +39,8 @@ type cleanup struct {
 }
 
 type Coordinator struct {
+	forecastBudget time.Duration
+
 	hostSample  atomic.Pointer[host.Sample]
 	cleanup     map[string]cleanup
 	retry       chan struct{}
@@ -72,7 +74,7 @@ func Open(dir string) (*Coordinator, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Coordinator{dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
+	c := &Coordinator{forecastBudget: 25 * time.Millisecond, dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
 	if err = c.recover(); err == nil {
 		c.vault, err = artifacts.Open(dir, db, cfg.Artifacts.QuotaBytes)
 	}
@@ -243,7 +245,10 @@ func (c *Coordinator) forecast(p *pending, blocked string, usage scheduler.Usage
 	for _, used := range usage.Pools {
 		other += used
 	}
-	c.db.Forecast(p.id, blocked, p.workspace, p.request, other, c.Leases.MemoryIncomplete())
+	missing := c.Leases.MemoryIncomplete()
+	ctx, cancel := context.WithTimeout(context.Background(), c.forecastBudget)
+	defer cancel()
+	c.db.Forecast(ctx, p.id, blocked, p.workspace, p.request, other, missing)
 }
 
 func (c *Coordinator) scheduleLocked() error {
