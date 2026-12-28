@@ -33,7 +33,10 @@ var resourceMemorySchema string
 //go:embed migrations/007_memory_forecasts.sql
 var forecastSchema string
 
-const currentVersion = 7
+//go:embed migrations/008_memory_retention.sql
+var retentionSchema string
+
+const currentVersion = 8
 
 type Store struct{ db, reader *sql.DB }
 
@@ -70,7 +73,7 @@ func Open(dir string) (*Store, error) {
 	if err := checkExisting(uri); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite3", uri.String()+"?_journal_mode=WAL&_foreign_keys=on&_synchronous=FULL&_busy_timeout=3000&_txlock=immediate&_cache_size=-4096")
+	db, err := sql.Open("sqlite3", uri.String()+"?_journal_mode=WAL&_foreign_keys=on&_synchronous=FULL&_busy_timeout=3000&_txlock=immediate&_cache_size=-1024")
 	if err != nil {
 		return nil, err
 	}
@@ -150,6 +153,11 @@ func migrate(db *sql.DB) error {
 		fallthrough
 	case 6:
 		if _, err = tx.Exec(forecastSchema); err != nil {
+			return err
+		}
+		fallthrough
+	case 7:
+		if _, err = tx.Exec(retentionSchema); err != nil {
 			return err
 		}
 	case currentVersion:

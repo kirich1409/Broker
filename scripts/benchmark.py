@@ -5,13 +5,14 @@ import json
 import os
 from pathlib import Path
 import socket
-import sqlite3
 import statistics
 import subprocess as sp
 import tempfile
 import time
 import urllib.parse
 import http.client
+
+from benchmark_common import Client, history, seed
 
 base = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
@@ -41,72 +42,16 @@ def emit(name, **values):
         print(line, file=report, flush=True)
 
 
-class Client:
-    def __init__(self):
-        self.socket = socket.socket(socket.AF_UNIX)
-        self.socket.settimeout(12)
-        self.socket.connect(str(state / "broker.sock"))
-        self.file = self.socket.makefile("rb")
-        while not self.call("hello")["ready"]:
-            time.sleep(.025)
-
-    def call(self, method, **params):
-        request = dict(jsonrpc="2.0", id=1, method="v1."+method, params=params)
-        self.socket.sendall(json.dumps(request).encode()+b"\n")
-        reply = json.loads(self.file.readline())
-        if "error" in reply:
-            raise RuntimeError(reply["error"])
-        return reply["result"]
-
-    def close(self):
-        self.file.close()
-        self.socket.close()
-
-    def run(self, key, work, argv, cancel=False):
-        result = self.call("submit", **{"request-id": key, "workload": "build",
-                           "root": str(work), "cwd": ".", "argv": argv})
-        ref = {"job-id": result["job-id"]}
-        if cancel:
-            self.call("cancel", **ref)
-        while True:
-            j = self.call("wait", **ref, **{"timeout-ms": 2000})
-            if j["finished-at-ms"] and not j["cleanup-pending"]:
-                return j
-
-
-def seed():
-    with sqlite3.connect(state/"broker.sqlite") as db:
-        db.executescript((base/"internal/store/migrations/001_jobs.sql").read_text())
-        db.executemany("""INSERT INTO jobs(job_id,request_id,request_digest,workload,pool,tool,
-            root_path,cwd,state,accepted_at_ms,finished_at_ms,released_at_ms,reason)
-            VALUES(?,?,zeroblob(32),'build','compute','demo','/p','/p','failed',1,5,6,'spawn_failed')""",
-            [(f"fixture{i}", f"seed{i}") for i in range(10000)])
-    db.close()
-
-
-def history(n):
-    c = Client()
-    elapsed = []
-    for i in range(2500):
-        job = "fixture"+str(4*i+n)
-        started = time.perf_counter()
-        j = c.call("status", **{"job-id": job})
-        elapsed.append(1000*(time.perf_counter()-started))
-        assert j["job-id"] == job and j["state"] == "failed"
-    c.close()
-    return elapsed
-
-
 def churn(n):
     root = state/str(n)
     root.mkdir(exist_ok=True)
-    c = Client()
+    c = Client(state)
     count = 0
     for i in range(n, options.count, 4):
         cancel = i%17 == 0
         if i%29 == 0:
             c.close()
-            c = Client()
+            c = Client(state)
         j = c.run(f"run{i}", root, ["/bin/sleep", ".3"] if cancel else ["/usr/bin/true"], cancel)
         assert j["state"] == ("cancelled" if cancel else "succeeded"), j
         count += int(cancel)
@@ -157,7 +102,7 @@ def probe_web():
 
 with tempfile.TemporaryDirectory(dir="/tmp", prefix="rb-bench-") as tmp:
     state = Path(tmp)
-    seed()
+    seed(state)
     (state/"broker.toml").write_text("[pools.compute]\ncapacity=2\n[workloads.build]\npool='compute'\n")
     flags = ["--state-dir", tmp]
     server = sp.Popen([binary, "serve", *flags])
@@ -167,14 +112,14 @@ with tempfile.TemporaryDirectory(dir="/tmp", prefix="rb-bench-") as tmp:
                 break
             time.sleep(.01)
         with concurrent.futures.ThreadPoolExecutor(4) as threads:
-            results = sum(threads.map(history, range(4)), [])
+            results = sum(threads.map(history, [state]*4, range(4)), [])
             emit("history", samples=len(results), p95_ms=round(statistics.quantiles(results, n=100)[94], 3),
                  **sample(server))
             t = time.perf_counter()
             cancelled = sum(threads.map(churn, range(4)))
             emit("commands", requests=options.count, cancelled=cancelled,
                  wall_s=round(time.perf_counter()-t, 3), **sample(server))
-        c = Client()
+        c = Client(state)
         j = c.run("output", state, ["/bin/dd", "if=/dev/zero", "bs=1048576", "count=1024"])
         length = (state/"jobs"/j["job-id"]/"stdout").stat().st_size
         assert j["state"] == "succeeded" and j["stdout-truncated"] and length == 8 << 20

@@ -137,7 +137,7 @@ func TestForecastBeforeStartAndScore(t *testing.T) {
 	}
 	defer func() { s.Close() }()
 	var version int
-	if err = s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 7 {
+	if err = s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != currentVersion {
 		t.Fatal(version, err)
 	}
 	w := job.Workspace{Root: "R", CWD: "C"}

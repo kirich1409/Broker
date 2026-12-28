@@ -117,6 +117,7 @@ func (c *Coordinator) recover() error {
 
 func (c *Coordinator) maintenance() {
 	defer c.work.Done()
+	var observations store.MemoryCursor
 	timer := time.NewTicker(time.Minute)
 	defer timer.Stop()
 	for {
@@ -138,6 +139,9 @@ func (c *Coordinator) maintenance() {
 			c.mu.Unlock()
 		case <-timer.C:
 			c.reload()
+			if err := c.db.PruneMemory(time.Now(), &observations); err != nil {
+				log.Printf("memory retention: %v", err)
+			}
 			if err := c.vault.Collect(); err != nil {
 				log.Printf("retention: %v", err)
 			}
