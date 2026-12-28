@@ -2,7 +2,7 @@
 
 [Русское руководство](USER_GUIDE.md) · [API reference in Russian](API.md) · [Report a problem](https://github.com/kirich1409/Broker/issues)
 
-Run builds from multiple trusted agents through one local queue. This guide targets the source tree on `main`. The current scheduler uses slots and locks the build directory. It does not enforce a RAM limit. Homebrew packages and automatic client setup are planned.
+Run builds from multiple trusted agents through one local queue. This guide targets the source tree on `main`. The current scheduler uses slots and locks the build directory. It does not enforce a RAM limit. The [Homebrew formula](HOMEBREW.md) awaits a signed public archive. Automatic client setup is planned.
 
 ## Try two builds
 

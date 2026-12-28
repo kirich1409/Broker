@@ -28,6 +28,7 @@ verify: build test
 	python3 -B scripts/test_ram_acceptance.py
 	python3 -B scripts/test_release.py
 	python3 -B scripts/test_sign_release.py
+	python3 -B scripts/test_homebrew.py
 	python3 scripts/demo.py --check
 
 .PHONY: install uninstall enable disable
