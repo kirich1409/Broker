@@ -46,6 +46,12 @@ args = ["mcp", "--observe-only"]
 
 Restart the client and ask it to call `capabilities`. Remove `--observe-only` only for trusted clients that need to run commands and write files with your permissions. Ask agents to submit builds through the broker. Direct shell commands bypass the queue. See the [client examples](../README.md#подключить-агента).
 
+## Preview a profile
+
+After `make install`, try `"$HOME/.local/bin/broker" init xcode`. The default action prints the complete proposed TOML. Choose `minimal` (default), `gradle-android`, `xcode` or `node-playwright`. Each uses one shared build slot unless you set `--capacity`. ADB is disabled unless you explicitly pass `--serial`. Keep that output private.
+
+Review the file locally. To apply, stop the coordinator and repeat with `--apply`. To **replace the whole existing file**, also pass `--replace` with its exact SHA-256 shown in the preview. Keep the private backup in the profile directory. Never redirect output into the active file. Restart the coordinator to load providers. The command does not install dependencies, contact devices or configure clients. See [provider paths and requirements](USER_GUIDE.md#провайдеры-и-окружение).
+
 ## Manage the installed CLI
 
 Use the stable absolute path to the executable. For a source installation set `rb="$HOME/.local/bin/broker"`. For Homebrew after publication use `rb="$(brew --prefix)/opt/resource-broker/bin/broker"`. Service commands need no source tree, Go, Python or root privileges.

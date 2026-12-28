@@ -28,6 +28,10 @@ func EnsurePrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
+	return CheckPrivateDir(dir)
+}
+
+func CheckPrivateDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return err

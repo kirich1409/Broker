@@ -1,3 +1,5 @@
+# Demo for scripts/demo.py and scripts/adapters.py with two simulated providers.
+# For a personal profile, preview "broker init" or "broker init --help".
 [admission]
 policy = "concurrency"
 queue-limit = 64
