@@ -1,6 +1,7 @@
 /broker
 /.resource-broker/
 /.state/
+/.matrix.????????/
 .DS_Store
 __pycache__/
 *.py[cod]
