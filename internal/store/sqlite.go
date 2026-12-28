@@ -39,6 +39,36 @@ var forecastSchema string
 var retentionSchema string
 
 const currentVersion = 8
+const SchemaVersion = currentVersion
+
+// StoppedStatus never migrates or recovers an offline profile. The caller must
+// hold broker.lock, including while checking reservations left after a crash.
+func StoppedStatus(dir string) (schema, jobs, pending int, err error) {
+	uri := url.URL{Scheme: "file", Path: filepath.Join(dir, "broker.sqlite")}
+	info, err := os.Lstat(uri.Path)
+	if os.IsNotExist(err) {
+		return 0, 0, 0, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, 0, 0, fmt.Errorf("cannot inspect SQLite profile")
+	}
+	db, err := sql.Open("sqlite3", uri.String()+"?mode=ro&_query_only=1&_busy_timeout=1000")
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer db.Close()
+	if err = db.QueryRow("PRAGMA user_version").Scan(&schema); err != nil {
+		return
+	}
+	if schema < 1 || schema > currentVersion {
+		return schema, 0, 0, fmt.Errorf("unsupported SQLite schema %d", schema)
+	}
+	err = db.QueryRow("SELECT COUNT(*) FROM jobs WHERE released_at_ms IS NULL").Scan(&jobs)
+	if err == nil && schema >= 3 {
+		err = db.QueryRow("SELECT COUNT(*)" + pendingLeases).Scan(&pending)
+	}
+	return
+}
 
 type Store struct {
 	db, reader *sql.DB

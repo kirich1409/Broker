@@ -101,8 +101,10 @@ func (s *Store) LeaseByRequest(id string) (leases.Record, error) {
 	return readLease(s.db.QueryRow("SELECT record FROM leases WHERE request_id=?", id))
 }
 
+const pendingLeases = " FROM leases WHERE state IN ('queued','offered','preparing','granted','releasing','quarantined')"
+
 func (s *Store) PendingLeases() ([]leases.Record, error) {
-	rows, err := s.db.Query("SELECT record FROM leases WHERE state IN ('queued','offered','preparing','granted','releasing','quarantined') ORDER BY sequence")
+	rows, err := s.db.Query("SELECT record" + pendingLeases + " ORDER BY sequence")
 	if err != nil {
 		return nil, err
 	}

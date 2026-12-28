@@ -21,20 +21,29 @@ import (
 	"resourcebroker/internal/leases"
 	"resourcebroker/internal/providers"
 	"resourcebroker/internal/store"
+	"resourcebroker/internal/version"
 )
 
-func lockDir(dir string) (*os.File, error) {
+func EnsurePrivateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+		return err
 	}
 	info, err := os.Lstat(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
-		return nil, fmt.Errorf("state directory must be private (0700) and owned by current user: %s", dir)
+		return fmt.Errorf("state directory must be private (0700) and owned by current user: %s", dir)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "broker.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	return nil
+}
+
+// LockDir also lets the service CLI wait for all server cleanup before updates.
+func LockDir(dir string) (*os.File, error) {
+	if err := EnsurePrivateDir(dir); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "broker.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +57,7 @@ func lockDir(dir string) (*os.File, error) {
 func socket(dir string) string { return filepath.Join(dir, "broker.sock") }
 
 func Serve(ctx context.Context, dir string) error {
-	lock, err := lockDir(dir)
+	lock, err := LockDir(dir)
 	if err != nil {
 		return err
 	}
@@ -129,7 +138,7 @@ func Serve(ctx context.Context, dir string) error {
 				defer conn.Close()
 				closeOnStop := context.AfterFunc(ctx, func() { conn.Close() })
 				defer closeOnStop()
-				handle(ctx, conn, &active)
+				handle(ctx, conn, &active, cancel)
 			}()
 		default:
 			conn.Close()
@@ -137,7 +146,7 @@ func Serve(ctx context.Context, dir string) error {
 	}
 }
 
-func handle(ctx context.Context, conn net.Conn, active *atomic.Pointer[coordinator.Coordinator]) {
+func handle(ctx context.Context, conn net.Conn, active *atomic.Pointer[coordinator.Coordinator], shutdown context.CancelFunc) {
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, 4096), maxRequest+1)
 	enc := json.NewEncoder(conn)
@@ -167,6 +176,13 @@ func handle(ctx context.Context, conn net.Conn, active *atomic.Pointer[coordinat
 			}
 		}
 		conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if req.Method == "v1.shutdown" && reply.Error == nil {
+			// Admission is already closed. Even a disconnected caller must
+			// not leave a non-serving process behind.
+			_ = enc.Encode(reply)
+			shutdown()
+			return
+		}
 		if enc.Encode(reply) != nil {
 			return
 		}
@@ -195,6 +211,16 @@ func dispatch(ctx context.Context, c *coordinator.Coordinator, r Request) (any, 
 			return nil, fault(-32010, "incompatible_version", "unsupported protocol version")
 		}
 		return hello(c != nil), nil
+	case "v1.service-status", "v1.shutdown":
+		if !decode(r.Params, &struct{}{}) {
+			return nil, failure(job.ErrInvalid)
+		}
+		jobs, pending, e := c.Service(r.Method == "v1.shutdown")
+		if e != nil {
+			return nil, failure(e)
+		}
+		return ServiceStatus{PID: os.Getpid(), Version: version.Name, Commit: version.Commit,
+			Schema: store.SchemaVersion, Jobs: jobs, Leases: pending}, nil
 	case "v1.overview", "v1.settings":
 		if !decode(r.Params, &struct{}{}) {
 			return nil, failure(job.ErrInvalid)

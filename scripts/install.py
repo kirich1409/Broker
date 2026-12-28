@@ -1,10 +1,12 @@
 """Per-user macOS installation. Never remove the profile or replace local edits."""
 import argparse
+from contextlib import ExitStack
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
-import plistlib
+import re
 import subprocess
 import tempfile
 
@@ -16,8 +18,6 @@ share = home/'.local/share/resource-broker'
 manifest = share/'installed.json'
 label = 'local.resource-broker'
 plist = home/'Library/LaunchAgents'/(label+'.plist')
-domain = f'gui/{os.getuid()}'
-service = domain+'/'+label
 
 
 def write(path, data, mode=0o600):
@@ -33,29 +33,69 @@ def digest(data):
 
 
 def install(remove=False):
-    if (state/'broker.sock').exists():
-        raise SystemExit('Stop broker serve before updating or uninstalling.')
-    if remove and plist.exists():
-        raise SystemExit('Disable autostart before uninstalling.')
+    if remove and not os.path.lexists(manifest):
+        return
     files = {binary: root/'broker',
              home/'.agents/skills/resource-broker/SKILL.md': root/'skills/resource-broker/SKILL.md',
              share/'gradle_guard.py': root/'examples/codex-hooks/gradle_guard.py'}
     for path in (root/'providers').iterdir():
         if path.suffix in ('.py', '.cjs'):
             files[share/'providers'/path.name] = path
-    old = json.loads(manifest.read_text()) if manifest.exists() else {}
+    old = {}
+    if os.path.lexists(manifest):
+        if manifest.is_symlink() or not manifest.is_file():
+            raise SystemExit('Expected a regular installation manifest.')
+        raw = manifest.read_bytes()
+        old = json.loads(raw)
+        if (not isinstance(old, dict) or raw != json.dumps(old, indent=2).encode()
+                or str(binary) not in old or any(Path(path) not in files
+                or not isinstance(d, str) or not re.fullmatch('[a-f0-9]{64}', d) for path, d in old.items())):
+            raise SystemExit('Unrecognized or edited installation manifest.')
     for dest in files:
         if dest.is_symlink() or (dest.exists() and digest(dest.read_bytes()) != old.get(str(dest))):
             raise SystemExit(f'Unmanaged or edited file: {dest}')
+    with ExitStack() as locks:
+        if not remove:
+            state.mkdir(mode=0o700, exist_ok=True)
+        if state.is_symlink() or (state.exists() and (state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077)):
+            raise SystemExit('Expected a private profile directory (0700).')
+
+        def lock(name):
+            fd = os.open(state/name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+            locks.callback(os.close, fd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SystemExit('Broker or service operation still running.')
+
+        if state.exists():
+            lock('service.lock')
+        if any(os.path.lexists(p) for p in (plist, state/'launchagent.json', state/'broker.sock')):
+            raise SystemExit('Stop the broker and disable autostart before updating or uninstalling.')
+        if os.path.lexists(state/'broker.sqlite'):
+            cli = binary if remove else root/'broker'
+            if not cli.is_file():
+                raise SystemExit('Need an installed broker with service status to check the profile.')
+            result = subprocess.run([str(cli), 'service', 'status'], capture_output=True)
+            if result.returncode:
+                raise SystemExit('Cannot check the stopped profile. Verify CLI support for service status and SQLite compatibility.')
+            status = json.loads(result.stdout)
+            if status['running'] or status['jobs'] or status['leases']:
+                raise SystemExit('Recover and finish outstanding work before updating or uninstalling.')
+        if state.exists():
+            lock('broker.lock')
+        replace(files, old, remove)
+
+
+def replace(files, old, remove):
     if remove:
         for path in files:
             if str(path) in old:
                 path.unlink(missing_ok=True)
         manifest.unlink(missing_ok=True)
         return
-    state.mkdir(mode=0o700, exist_ok=True)
     profile = state/'broker.toml'
-    if not profile.exists():
+    if not os.path.lexists(profile):
         write(profile, b'[pools.compute]\ncapacity = 1\n\n[workloads.build]\npool = "compute"\n')
     new = {}
     for dest, src in files.items():
@@ -66,44 +106,14 @@ def install(remove=False):
     print(binary, profile, sep='\n')
 
 
-def autostart(enable):
-    if plist.exists():
-        existing = plistlib.loads(plist.read_bytes())
-        if existing.get('ProgramArguments') != [str(binary), 'serve']:
-            raise SystemExit(f'Unmanaged file: {plist}')
-    loaded = subprocess.run(['launchctl','print',service], capture_output=True).returncode == 0
-    if not enable:
-        if loaded and plist.exists():
-            subprocess.run(['launchctl','bootout',service], check=True)
-        plist.unlink(missing_ok=True)
-        return
-    if loaded:
-        if not plist.exists():
-            raise SystemExit('Service label already in use')
-        return
-    if not binary.exists() or (state/'broker.sock').exists():
-        raise SystemExit('Install broker and stop any manual instance first.')
-    paths = [home/'.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
-    env = {k: os.environ[k] for k in ('JAVA_HOME','ANDROID_HOME','ANDROID_SDK_ROOT','GRADLE_USER_HOME') if os.environ.get(k)}
-    if 'JAVA_HOME' in env:
-        paths.insert(0, Path(env['JAVA_HOME'])/'bin')
-    sdk = env.get('ANDROID_HOME') or env.get('ANDROID_SDK_ROOT')
-    if sdk:
-        paths += [Path(sdk)/'platform-tools', Path(sdk)/'emulator']
-    env['PATH'] = ':'.join(map(str, paths))
-    spec = dict(Label=label, ProgramArguments=[str(binary),'serve'],
-                WorkingDirectory=str(state), EnvironmentVariables=env,
-                RunAtLoad=True, KeepAlive=dict(SuccessfulExit=False),
-                ThrottleInterval=10, StandardErrorPath=str(state/'launchd.stderr.log'))
-    write(plist, plistlib.dumps(spec))
-    subprocess.run(['launchctl','bootstrap',domain,str(plist)], check=True)
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=['install','uninstall','enable','disable'])
     action = parser.parse_args().action
-    if action in ('install','uninstall'):
-        install(action=='uninstall')
-    else:
-        autostart(action=='enable')
+    try:
+        if action in ('install','uninstall'):
+            install(action=='uninstall')
+        else:
+            raise SystemExit(subprocess.call([str(binary), 'service', action]))
+    except (OSError, ValueError, KeyError) as err:
+        raise SystemExit(f'Installation failed: {err}')

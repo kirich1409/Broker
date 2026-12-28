@@ -199,6 +199,29 @@ func (c *Coordinator) notifyLocked() { c.revision++; close(c.changed); c.changed
 func (c *Coordinator) Stop() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.stopLocked()
+}
+
+// Service checks both admission paths in their normal lock order. Holders
+// include jobs persisting their result or waiting for process group cleanup.
+func (c *Coordinator) Service(shutdown bool) (int, int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
+		return 0, 0, job.ErrBusy
+	}
+	jobs := len(c.queue) + max(len(c.delays.holders), len(c.active)+len(c.cleanup))
+	pending := c.Leases.Pending(shutdown && jobs == 0)
+	if shutdown {
+		if jobs != 0 || pending != 0 {
+			return jobs, pending, fmt.Errorf("%w: %d outstanding jobs, %d outstanding leases; finish or cancel them first", job.ErrBusy, jobs, pending)
+		}
+		c.stopLocked()
+	}
+	return jobs, pending, nil
+}
+
+func (c *Coordinator) stopLocked() {
 	if c.closing {
 		return
 	}

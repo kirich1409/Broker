@@ -20,6 +20,7 @@ import (
 	"resourcebroker/internal/leases"
 	"resourcebroker/internal/mcpbridge"
 	"resourcebroker/internal/providers"
+	"resourcebroker/internal/service"
 	"resourcebroker/internal/version"
 	"resourcebroker/internal/web"
 )
@@ -88,6 +89,12 @@ func cli(args []string) (int, error) {
 	var wait, idle time.Duration
 	stream := "stdout"
 	switch name {
+	case "service":
+		if len(args) == 0 {
+			return 0, errors.New("usage: broker service start|status|stop|enable|disable [--state-dir DIR]")
+		}
+		id, args = args[0], args[1:]
+		fs.BoolVar(&asJSON, "json", false, "structured output (default)")
 	case "vm":
 		if len(args) == 0 {
 			return 0, errors.New("usage: broker vm list | allow UUID | deny UUID")
@@ -186,6 +193,13 @@ func cli(args []string) (int, error) {
 	path, err := filepath.Abs(*dir)
 	if err != nil {
 		return 0, err
+	}
+	if name == "service" {
+		status, err := service.Run(home, path, id)
+		if err != nil {
+			return 0, err
+		}
+		return 0, json.NewEncoder(os.Stdout).Encode(status)
 	}
 	if name == "mcp" {
 		return 0, mcpbridge.Run(context.Background(), path, observeOnly)
@@ -461,6 +475,7 @@ func readToken(path string) (string, error) {
 const usage = `Resource Broker • local macOS coordinator
 
   broker version [--json]        broker --version
+  broker service start|status|stop|enable|disable [--state-dir DIR]
   broker serve [--state-dir DIR]
   broker mcp [--observe-only]     broker web [--idle-timeout 15m]
   broker capabilities
