@@ -6,6 +6,41 @@
 
 `broker version` и `broker --version` печатают `broker ВЕРСИЯ (SHA)`. Команда `broker version --json` возвращает объект со строками `version` и `commit`. Обе формы работают локально без обращения к профилю или серверу и без параметра `--state-dir`. В [архиве](RELEASE.md) версия совпадает с тегом `vX.Y.Z`, в репетиции имеет вид `dev-<первые 12 цифр SHA>`. В обоих случаях `commit` содержит полные 40 шестнадцатеричных цифр. Обычная сборка из рабочих файлов возвращает `{"version":"dev","commit":"unknown"}`. Поле MCP `serverInfo.version` указывает версию исполняемого файла моста. Версия протокола координатора остаётся v1.
 
+## Диагностика
+
+`broker doctor [--state-dir DIR] [--json]` печатает отчёт в stdout. В обычном режиме рядом с кодом есть объяснение и при необходимости следующий шаг. Код завершения 1 означает хотя бы одну ошибку основного профиля или связи, включая ожидаемое отсутствие сокета при остановленной службе. При отсутствии ошибок код 0, даже если есть предупреждения или не настроены дополнительные интеграции. Неверный вызов CLI даёт 125 без отчёта.
+
+JSON версии `format=1` содержит `version`, `commit` и `schema` **запущенного CLI** (поддерживаемая версия схемы), а также массив `checks`. У каждой проверки есть стабильный `code`, уровень `level` (`ok`, `info`, `warning` или `error`), текст `message`, при необходимости `next` и число провайдеров `count`. Обрабатывайте коды и уровни, не полагайтесь на формулировки и порядок. Пример одного элемента массива при остановленной службе.
+
+```json
+{"code":"socket_missing","level":"error","message":"Сокет координатора отсутствует.","next":"Сверьте профиль и при необходимости выполните broker service start."}
+```
+
+| Область | Коды |
+|---|---|
+| Профиль и файл на диске | `path_invalid`, `profile_unsafe`, `profile_missing`, `config_default`, `config_ok`, `config_invalid`, `config_changed` |
+| Сокет и сервер | `socket_path_long`, `socket_missing`, `socket_invalid`, `socket_unreachable`, `socket_ready`, `server_recovering`, `protocol_incompatible`, `server_legacy`, `version_match`, `version_mismatch` |
+| База | `database_missing`, `database_invalid`, `schema_unknown`, `schema_ok`, `schema_upgrade`, `schema_incompatible` |
+| LaunchAgent | `launchagent_absent`, `launchagent_unmanaged`, `launchagent_binary`, `launchagent_unknown`, `launchagent_unloaded`, `launchagent_idle`, `launchagent_mismatch`, `launchagent_running` |
+| Настройки провайдеров | `providers_none`, `providers_configured`, `provider_command_missing`, `provider_script_missing`, `provider_relative` |
+| Снимок провайдеров | `providers_unknown`, `providers_offline`, `providers_empty`, `providers_unavailable`, `providers_online` |
+| MCP | Префикс `codex_` или `opencode_` и один из суффиксов `missing`, `invalid`, `ambiguous`, `disabled`, `binary`, `profile`, `observe`, `configured` |
+| Навык и хук | `skill_missing`, `skill_invalid`, `skill_found`, `hook_missing`, `hook_inactive`, `hook_invalid`, `hook_unverified`, `hook_project`, `hook_configured` |
+
+### Что проверяется пассивно
+
+- Проверяются принадлежность и права каталога, чтение и валидация `broker.toml`, тип и владелец сокета. Без файла действуют стандартные настройки. При доступном сервере сравниваются метки версии и коммита, совпадающий `dev (unknown)` не подтверждает идентичность байтов. Без данных сервера читаются только первые 100 байт основной базы SQLite. При непустом WAL или журнале отката схема остаётся неизвестной. Это не проверка целостности и не разрешение на обновление. Программа не создаёт профиль, lock-файлы, SQLite и её вспомогательные файлы.
+- Для управляемого LaunchAgent допустим только системный `/bin/launchctl print`. При отсутствии установочных файлов проверка не ищет произвольные задания в launchd. Таймаут команды 2 с. Лимит чтения конфигурационных файлов, навыка и ответа launchctl — по 1 МиБ.
+- Для провайдеров на диске проверяются доступность программы в PATH текущего CLI, скрипт с расширением `.py`, `.js`, `.mjs`, `.cjs` или `.sh` в первом аргументе и общий файл для `preview.cjs` и `chrome.cjs`. Окружение службы может отличаться. Обёртки, зависимости и относительные пути не проверяются выполнением.
+- Для [примеров MCP](../README.md#подключить-агента) читаются `~/.codex/config.toml` (`CODEX_HOME`), `~/.config/opencode/opencode.json` либо `opencode.jsonc` (`XDG_CONFIG_HOME`). Проверяется только пользовательская запись `resource_broker` в `mcp_servers` Codex или `mcp.servers` OpenCode. В Codex отключение задаётся через `enabled=false`, в OpenCode 2.5.1 через `disabled: true`. Обратные названия полей вызывают предупреждение. Учитываются абсолютный путь к тому же исполняемому файлу, аргументы `mcp`, `--state-dir`, `--observe-only` и явный HOME. При нескольких файлах OpenCode, переменных `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `OPENCODE_CONFIG_CONTENT` или настройках MCP в профилях Codex результат может быть неоднозначным. Не выполняются подстановки, объединение настроек и запросы к клиентам.
+- Проверяются простой заголовок (`name: resource-broker` и однострочное непустое `description`) и наличие текста в `~/.agents/skills/resource-broker/SKILL.md`, стандартная команда Python в `PreToolUse` из `hooks.json` Codex и наличие файла `gradle_guard.py`. Наличие скрипта в поставке без записи хука отмечается отдельно. Не проверяются доверие, проектные настройки, фактическое исполнение или семантика скрипта.
+
+### Локальный запрос диагностики
+
+После `v1.hello` CLI использует только объявленный `v1.doctor` с параметрами `{}`. Если его нет, возможен только объявленный `v1.service-status`. Для подключения отведена 1 с, на рукопожатие и ответ вместе — 2 с и 64 КиБ. В MCP и веб-панели новой операции нет. Запрос не обращается к `v1.capabilities`, `v1.overview` или `v1.settings`, не обновляет каталог и не продлевает аренды.
+
+Ответ RPC содержит `pid`, `version`, `commit`, `schema` координатора, `current` (совпадает ли прочитанная сервером версия файла с загруженной) и `providers`. По сокету не передаются профильный хеш и названия провайдеров. В `providers` указано количество драйверов без свежего снимка (`unknown`, включая возраст более 30 с), с ошибкой (`offline`), пустым каталогом (`empty`), только недоступными ресурсами (`unavailable`) и с другими перечисленными ресурсами (`online`). Отрицательные счётчики и их сумма более 32 недопустимы. В последнюю группу входят и занятые ресурсы. Это не подтверждение возможности аренды.
+
 ## Шаблоны профиля
 
 ```text

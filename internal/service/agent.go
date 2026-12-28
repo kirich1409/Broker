@@ -47,9 +47,16 @@ func launchctl(args ...string) ([]byte, error) {
 		// Current and legacy agents both have ThrottleInterval=10.
 		timeout = 30 * time.Second
 	}
+	return runLaunchctl(timeout, args...)
+}
+
+func runLaunchctl(timeout time.Duration, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "/bin/launchctl", args...).Output()
+	cmd := exec.CommandContext(ctx, "/bin/launchctl", args...)
+	var out cappedOutput
+	cmd.Stdout = &out
+	err := cmd.Run()
 	if err != nil {
 		var exit *exec.ExitError
 		if args[0] == "print" && errors.As(err, &exit) && exit.ExitCode() == 113 {
@@ -57,7 +64,16 @@ func launchctl(args ...string) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("launchctl %s: %w (check your GUI login session)", args[0], err)
 	}
-	return out, nil
+	return out.buf.Bytes(), nil
+}
+
+type cappedOutput struct{ buf bytes.Buffer }
+
+func (b *cappedOutput) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > 1<<20 {
+		return 0, errors.New("launchctl output limit exceeded")
+	}
+	return b.buf.Write(p)
 }
 
 func (a agent) args(binary string, legacy bool) []string {
@@ -145,7 +161,7 @@ func readPrivate(path string) ([]byte, error) {
 		info.Sys().(*syscall.Stat_t).Uid != uint32(os.Getuid()) {
 		return nil, unmanaged
 	}
-	return os.ReadFile(path)
+	return limitedFile(path)
 }
 
 func (a agent) owner() (ownership, error) {

@@ -307,6 +307,37 @@ func (m *Manager) SetGuard(v *host.GuardView) {
 
 func (m *Manager) status(s Status) Status { s.Guard = m.guard; return s }
 
+type ProviderHealth struct {
+	Unknown     int `json:"unknown"`
+	Offline     int `json:"offline"`
+	Empty       int `json:"empty"`
+	Unavailable int `json:"unavailable"`
+	Online      int `json:"online"`
+}
+
+// Health reads only cached lists. In particular it must never call discover,
+// wake a parked driver or present a held resource as available for a new job.
+func (m *Manager) Health() ProviderHealth {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var h ProviderHealth
+	for _, d := range m.drivers {
+		switch {
+		case d.checked.IsZero() || time.Since(d.checked) > 30*time.Second:
+			h.Unknown++
+		case !d.online:
+			h.Offline++
+		case len(d.items) == 0:
+			h.Empty++
+		case slices.ContainsFunc(d.items, func(r providers.Resource) bool { return r.State != "unavailable" }):
+			h.Online++
+		default:
+			h.Unavailable++
+		}
+	}
+	return h
+}
+
 func (m *Manager) Snapshot(discover bool) Snapshot {
 	if discover {
 		m.discover()

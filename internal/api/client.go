@@ -3,17 +3,21 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"slices"
 	"time"
 
 	"resourcebroker/internal/config"
 	"resourcebroker/internal/job"
+	"resourcebroker/internal/leases"
 )
 
 type Client struct {
 	net.Conn
 	decoder *json.Decoder
 	seq     int
+	until   time.Time
 }
 
 // WaitJob batches bounded socket waits so a long build needs fewer agent turns.
@@ -73,6 +77,66 @@ func Connect(dir string) (*Client, error) {
 	}
 }
 
+// Inspect asks once, with a single bounded reply budget for the handshake
+// and the passive query. Older brokers may only have v1.service-status.
+func Inspect(dir string) (DoctorResult, bool, error) {
+	var state DoctorResult
+	conn, err := net.DialTimeout("unix", socket(dir), time.Second)
+	if err != nil {
+		return state, false, err
+	}
+	defer conn.Close()
+	c := &Client{Conn: conn, decoder: json.NewDecoder(io.LimitReader(conn, 64<<10)), until: time.Now().Add(2 * time.Second)}
+	var h struct {
+		Version int
+		Ready   bool
+		Methods []string
+	}
+	if err = c.Call("v1.hello", struct{}{}, &h); err != nil {
+		return state, false, err
+	}
+	if h.Version != 1 {
+		return state, false, fault(-32010, "incompatible_version", "unsupported protocol")
+	}
+	if !h.Ready {
+		return state, false, recovering()
+	}
+	full := slices.Contains(h.Methods, "v1.doctor")
+	method := "v1.service-status"
+	if full {
+		method = "v1.doctor"
+	} else if !slices.Contains(h.Methods, method) {
+		return state, false, nil
+	}
+	var reply struct {
+		ServiceStatus
+		Current   *bool
+		Providers *leases.ProviderHealth
+	}
+	if err := c.Call(method, struct{}{}, &reply); err != nil {
+		return state, false, err
+	}
+	if reply.PID <= 0 || reply.Schema <= 0 || reply.Version == "" || reply.Commit == "" {
+		return state, false, fmt.Errorf("invalid service status")
+	}
+	if full {
+		p := reply.Providers
+		if reply.Current == nil || p == nil {
+			return state, false, fmt.Errorf("incomplete diagnosis")
+		}
+		remaining := config.MaxProviders
+		for _, n := range []int{p.Unknown, p.Offline, p.Empty, p.Unavailable, p.Online} {
+			if n < 0 || n > remaining {
+				return state, false, fmt.Errorf("invalid provider counts")
+			}
+			remaining -= n
+		}
+		state.Current, state.Providers = *reply.Current, *p
+	}
+	state.PID, state.Version, state.Commit, state.Schema = reply.PID, reply.Version, reply.Commit, reply.Schema
+	return state, full, nil
+}
+
 func (c *Client) Call(method string, params, result any) error {
 	c.seq++
 	msg, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": c.seq, "method": method, "params": params})
@@ -88,7 +152,11 @@ func (c *Client) Call(method string, params, result any) error {
 	} else if method == "v1.artifact" {
 		deadline = 30 * time.Minute
 	}
-	c.SetDeadline(time.Now().Add(deadline))
+	if c.until.IsZero() {
+		c.SetDeadline(time.Now().Add(deadline))
+	} else {
+		c.SetDeadline(c.until)
+	}
 	if _, err = c.Write(append(msg, '\n')); err != nil {
 		return err
 	}
