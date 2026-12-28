@@ -80,6 +80,7 @@ def snapshot(root, dest, sha):
     # Materialize regular Git blobs directly. No checkout filters, export
     # substitutions, untracked files, submodules or symlink traversal.
     tree = git(root, "ls-tree", "-rz", sha, "--", "cmd", "internal", "go.mod", "go.sum",
+               "skills/resource-broker/embed.go", "examples/codex-hooks/embed.go",
                "scripts/archive-smoke.sh", "scripts/release.py", *ASSETS)
     entries = []
     for line in tree.rstrip(b"\0").split(b"\0"):

@@ -1,5 +1,7 @@
 """Isolated source installer checks. No GUI session or real broker involved."""
 import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -40,6 +42,7 @@ echo '{"running":false,"jobs":0,"leases":0}'
                                 text=True, capture_output=True)
         self.assertNotIn('Traceback', result.stderr)
         self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stderr
 
     def test_profile(self):
         config = self.state / 'broker.toml'
@@ -52,6 +55,35 @@ echo '{"running":false,"jobs":0,"leases":0}'
             self.assertTrue(config.is_symlink())
             self.assertTrue((self.state / 'broker.sqlite').exists())
             self.assertFalse(self.binary.exists())
+
+    def test_client_skill_requires_opt_in(self):
+        skill = self.home / '.agents/skills/resource-broker/SKILL.md'
+        self.invoke('install')
+        self.assertFalse((self.home / '.agents').exists())
+        self.assertNotIn(str(skill), json.loads(self.manifest.read_bytes()))
+        skill.parent.mkdir(parents=True)
+        skill.write_bytes(b'local instructions')
+        self.invoke('install')
+        self.invoke('uninstall')
+        self.assertEqual(skill.read_bytes(), b'local instructions')
+
+    def test_preserve_legacy_skill(self):
+        skill = self.home / '.agents/skills/resource-broker/SKILL.md'
+        skill.parent.mkdir(parents=True)
+        for action in ('install', 'uninstall'):
+            self.invoke('install')
+            old = json.loads(self.manifest.read_bytes())
+            old[str(skill)] = hashlib.sha256(b'fixture').hexdigest()
+            self.manifest.write_text(json.dumps(old, indent=2))
+            content = b'fixture' if action == 'install' else b'edited'
+            skill.write_bytes(content)
+            warning = self.invoke(action)
+            self.assertIn('skill left unmanaged', warning)
+            self.assertNotIn(str(self.home), warning)
+            self.assertEqual(skill.read_bytes(), content)
+            if action == 'install':
+                self.assertNotIn(str(skill), json.loads(self.manifest.read_bytes()))
+                self.assertNotIn('skill left unmanaged', self.invoke('install'))
 
     def test_busy_or_modified(self):
         self.invoke('install')

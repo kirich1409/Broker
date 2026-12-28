@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
@@ -36,21 +37,25 @@ def install(remove=False):
     if remove and not os.path.lexists(manifest):
         return
     files = {binary: root/'broker',
-             home/'.agents/skills/resource-broker/SKILL.md': root/'skills/resource-broker/SKILL.md',
              share/'gradle_guard.py': root/'examples/codex-hooks/gradle_guard.py'}
     for path in (root/'providers').iterdir():
         if path.suffix in ('.py', '.cjs'):
             files[share/'providers'/path.name] = path
     old = {}
+    detached = False
     if os.path.lexists(manifest):
         if manifest.is_symlink() or not manifest.is_file():
             raise SystemExit('Expected a regular installation manifest.')
         raw = manifest.read_bytes()
         old = json.loads(raw)
+        # Older manifests included the global skill. Leave the client file
+        # untouched, including on uninstall. Never transfer it to setup.
+        legacy_skill = str(home/'.agents/skills/resource-broker/SKILL.md')
         if (not isinstance(old, dict) or raw != json.dumps(old, indent=2).encode()
-                or str(binary) not in old or any(Path(path) not in files
+                or str(binary) not in old or any((Path(path) not in files and path != legacy_skill)
                 or not isinstance(d, str) or not re.fullmatch('[a-f0-9]{64}', d) for path, d in old.items())):
             raise SystemExit('Unrecognized or edited installation manifest.')
+        detached = old.pop(legacy_skill, None) is not None
     for dest in files:
         if dest.is_symlink() or (dest.exists() and digest(dest.read_bytes()) != old.get(str(dest))):
             raise SystemExit(f'Unmanaged or edited file: {dest}')
@@ -85,6 +90,9 @@ def install(remove=False):
         if state.exists():
             lock('broker.lock')
         replace(files, old, remove)
+        if detached:
+            print('Legacy resource-broker skill left unmanaged. Review SKILL.md manually. '
+                  'It may still refer to the broker after uninstall.', file=sys.stderr)
 
 
 def replace(files, old, remove):

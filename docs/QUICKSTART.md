@@ -34,17 +34,22 @@ The second build waits until the first releases the directory. While it is queue
 
 ## Use it with your agents
 
-With Python 3 available, run `make install` and `make enable` from the repository. This installs the CLI, providers, hook script and agent skill, then starts a per-user LaunchAgent. Check `"$HOME/.local/bin/broker" capabilities`. Use the default profile for all clients. Start `"$HOME/.local/bin/broker" web` to see the queue. Keep the local access link private.
+With Python 3 available, run `make install` and `make enable` from the repository. This installs the CLI, providers and a hook script, then starts a per-user LaunchAgent. Client configuration and skills require a separate choice. An upgrade or uninstall from an old manifest leaves its global skill unmanaged. Review `~/.agents/skills/resource-broker/SKILL.md` manually as it may still refer to the broker after uninstall.
 
-Merge the following into `~/.codex/config.toml`, replacing the path with the output of `echo "$HOME/.local/bin/broker"`.
+Preview one integration at a time using the stable CLI path.
 
-```toml
-[mcp_servers.resource_broker]
-command = "/absolute/path/to/broker"
-args = ["mcp", "--observe-only"]
+```sh
+rb="$HOME/.local/bin/broker"
+"$rb" setup list
+"$rb" setup codex --user --mcp
+"$rb" setup opencode --user --mcp
+"$rb" setup shared --project "$PWD" --skill
+"$rb" setup codex --project "$PWD" --hook
 ```
 
-Restart the client and ask it to call `capabilities`. Remove `--observe-only` only for trusted clients that need to run commands and write files with your permissions. Ask agents to submit builds through the broker. Direct shell commands bypass the queue. See the [client examples](../README.md#подключить-агента).
+Review the scope, paths and permissions. Repeat a selected command with the printed `--apply SHA256`. Use `--project "$PWD"` from the project root instead of `--user` for project settings. Review absolute paths before committing project files. Keep private backups in `~/.local/state/resource-broker/setup` out of source control. The shared skill serves both clients. The Codex hook requires Python 3 and your trust decision. A user-wide hook runs its Gradle check only in projects with the project skill.
+
+Restart the client and ask it to call `capabilities`. MCP defaults to observation. Use `--full-access` only for trusted clients that need permission to run commands and write files, including outside the configured project. To remove an integration or switch permissions, repeat the original selection with `--undo`, omit `--full-access` and confirm the new preview. Resolve manual edits before proceeding. See the [client examples](../README.md#подключить-агента).
 
 ## Preview a profile
 
