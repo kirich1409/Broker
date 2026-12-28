@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -133,8 +134,31 @@ class SourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "tag does not identify"):
             r.check_source(self.root, next_sha, "v1.0.1")
         self.git("tag", "v1.0.2")
-        with self.assertRaises(r.subprocess.CalledProcessError):
+        with self.assertRaises(subprocess.CalledProcessError):
             r.check_source(self.root, next_sha, "v1.0.2")
+
+    def test_workflow_tag_event(self):
+        # Exercise the actual pre-build gate on macOS Bash 3.2, including
+        # on Intel. The local origin advertises both tags and the main branch.
+        self.git("tag", "-a", "v1.0.1", "-m", "annotated")
+        self.git("tag", "v01.0.1")
+        self.git("remote", "add", "origin", ".")
+        oid = self.git("rev-parse", "refs/tags/v1.0.1")
+        workflow = (r.ROOT/".github/workflows/archive.yml").read_text()
+        block = workflow.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+        script = "sw_vers() { :; }; uname() { echo arm64; }; go() { :; }; make() { exit 42; }\n" + block
+        event = dict(os.environ, GITHUB_EVENT_NAME="push", NEW_TAG="true", GITHUB_SHA=self.sha,
+                     GITHUB_REF_NAME="v1.0.1", GITHUB_REF="refs/tags/v1.0.1", AFTER=oid)
+        for expected, changes in (
+            (42, {}), (42, dict(AFTER=self.sha)),
+            (1, dict(GITHUB_REF="refs/heads/main", GITHUB_REF_NAME="main", AFTER=self.sha)),
+            (1, dict(GITHUB_REF="refs/tags/v01.0.1", GITHUB_REF_NAME="v01.0.1", AFTER=self.sha)),
+            (1, dict(GITHUB_REF_NAME="v1.0.2")), (1, dict(AFTER="a"*40)),
+            (1, dict(NEW_TAG="false")), (1, dict(GITHUB_SHA="b"*40)),
+        ):
+            with self.subTest(changes=changes):
+                result = subprocess.run(["/bin/bash", "-c", script], cwd=self.root, env={**event, **changes})
+                self.assertEqual(result.returncode, expected)
 
     def test_hidden_changes(self):
         dest = self.root/"out"
