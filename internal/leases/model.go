@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/memorybudget"
 	"resourcebroker/internal/providers"
@@ -60,14 +61,15 @@ func (r *Request) normalize() ([]byte, error) {
 }
 
 type Status struct {
-	ID        string `json:"acquire-id"`
-	TaskID    string `json:"task-id,omitempty"`
-	State     string `json:"state"`
-	Reason    string `json:"reason,omitempty"`
-	Accepted  int64  `json:"accepted-at-ms"`
-	ConfirmBy int64  `json:"confirm-by,omitempty"`
-	ExpiresAt int64  `json:"expires-at,omitempty"`
-	InUse     bool   `json:"in-use,omitempty"`
+	Guard     *host.GuardView `json:"pressure-guard,omitempty"`
+	ID        string          `json:"acquire-id"`
+	TaskID    string          `json:"task-id,omitempty"`
+	State     string          `json:"state"`
+	Reason    string          `json:"reason,omitempty"`
+	Accepted  int64           `json:"accepted-at-ms"`
+	ConfirmBy int64           `json:"confirm-by,omitempty"`
+	ExpiresAt int64           `json:"expires-at,omitempty"`
+	InUse     bool            `json:"in-use,omitempty"`
 }
 
 type Target struct {

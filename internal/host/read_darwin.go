@@ -15,6 +15,19 @@ static int64_t free_pages_bytes(void) {
  return (int64_t)vm.free_count * vm_page_size;
 }
 
+static int swap_pages(uint64_t *ins,uint64_t *outs,uint64_t *page_size) {
+ vm_statistics64_data_t vm;
+ mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+ host_t host = mach_host_self();
+ kern_return_t result = host_statistics64(host, HOST_VM_INFO64, (host_info64_t)&vm, &count);
+ mach_port_deallocate(mach_task_self(), host);
+ if (result != KERN_SUCCESS || count < HOST_VM_INFO64_COUNT) return -1;
+ *ins=vm.swapins;
+ *outs=vm.swapouts;
+ *page_size=vm_page_size;
+ return 0;
+}
+
 static int used_swap(uint64_t *used) {
  struct xsw_usage usage;
  size_t size = sizeof(usage);
@@ -60,4 +73,13 @@ func read() reading {
 	}
 	r.pressure = Pressure()
 	return r
+}
+
+func traffic() (*uint64, *uint64, uint64) {
+	var in, out, size C.uint64_t
+	if C.swap_pages(&in, &out, &size) != 0 {
+		return nil, nil, 0
+	}
+	a, b := uint64(in), uint64(out)
+	return &a, &b, uint64(size)
 }

@@ -119,6 +119,10 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 			if q.Used >= q.Capacity {
 				q.Reasons = append(q.Reasons, "pool_full")
 			}
+			guard := c.guardView.Load()
+			if reason := guard.Blocker(); reason != "" {
+				q.Reasons = append(q.Reasons, reason)
+			}
 			if !p.ramBy.IsZero() && strings.HasPrefix(p.reason, "ram_") {
 				q.Reasons = append(q.Reasons, p.reason)
 			}
@@ -126,9 +130,15 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 			// reason and all concurrent blockers from the same snapshot.
 			if len(q.Reasons) > 0 {
 				j.Reason = &q.Reasons[0]
+			} else if j.Reason != nil && (*j.Reason == "memory_pressure" || *j.Reason == "swap_activity") {
+				j.Reason = nil
 			}
 			if detail {
+				j.Guard = guard
 				c.delays.details(q, pool, root, ahead[root], now)
+				if guard.Blocker() != "" {
+					q.Estimate = &job.WaitEstimate{Status: "insufficient", Reason: guard.Reason}
+				}
 				if !p.ramBy.IsZero() {
 					q.Estimate = &job.WaitEstimate{Status: "insufficient", Reason: "ram_pending"}
 				}

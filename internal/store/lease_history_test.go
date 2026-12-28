@@ -117,3 +117,28 @@ func TestLeaseHistoryProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLeaseRequeuedOffer(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	_, err = s.db.Exec(`INSERT INTO leases(acquire_id,request_id,state,record) VALUES('acq_pause','req_pause','released','{}');
+	INSERT INTO lease_events(acquire_id,at_ms,kind,state,reason,resources,jobs) VALUES
+	('acq_pause',1000,'state','queued','device_unavailable','[]','[]'),
+	('acq_pause',1010,'state','offered','','[]','[]'),
+	('acq_pause',1020,'state','queued','memory_pressure','[]','[]'),
+	('acq_pause',1025,'state','queued','device_unavailable','[]','[]'),
+	('acq_pause',1050,'state','offered','','[]','[]'),
+	('acq_pause',1060,'state','queued','swap_activity','[]','[]'),
+	('acq_pause',1100,'state','offered','','[]','[]'),
+	('acq_pause',1150,'state','released','released','[]','[]')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.LeaseEvents(t.Context(), TimelineFilter{Acquire: "acq_pause"})
+	if err != nil || d.Lease.Wait == nil || *d.Lease.Wait != 80 || d.Lease.Reserved == nil || *d.Lease.Reserved != 70 || d.Events[2].Reason != "memory_pressure" || d.Events[5].Reason != "swap_activity" {
+		t.Fatal(d, err)
+	}
+}

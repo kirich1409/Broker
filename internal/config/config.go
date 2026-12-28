@@ -70,7 +70,17 @@ type Provider struct {
 type Telemetry struct {
 	Memory bool `toml:"memory" json:"memory"`
 }
+type PressureGuard struct {
+	Enabled  bool   `toml:"enabled" json:"enabled"`
+	Enter    string `toml:"enter" json:"enter"`
+	Resume   string `toml:"resume" json:"resume"`
+	Fallback string `toml:"fallback" json:"fallback"`
+	High     int64  `toml:"swap-high-bytes-per-second" json:"swap-high-bytes-per-second"`
+	Low      int64  `toml:"swap-low-bytes-per-second" json:"swap-low-bytes-per-second"`
+}
+
 type Profile struct {
+	Guard     *PressureGuard      `toml:"pressure-guard,omitempty" json:"pressure-guard,omitempty"`
 	Telemetry Telemetry           `toml:"telemetry" json:"telemetry"`
 	Admission Admission           `toml:"admission" json:"admission"`
 	Pools     map[string]Pool     `toml:"pools" json:"pools"`
@@ -133,6 +143,14 @@ func Read(dir string) (Profile, error) {
 var name = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$`)
 
 func (c Profile) Validate() error {
+	if g := c.Guard; g != nil && g.Enabled {
+		enter, resume, fallback := Duration(g.Enter), Duration(g.Resume), Duration(g.Fallback)
+		if enter%time.Millisecond != 0 || resume%time.Millisecond != 0 || fallback%time.Millisecond != 0 ||
+			enter < 5*time.Second || resume <= enter || fallback < 10*time.Second ||
+			resume > time.Hour || fallback > time.Hour || g.Low <= 0 || g.High <= g.Low {
+			return errors.New("pressure-guard: require whole milliseconds, 5s <= enter < resume <= 1h, 10s <= fallback <= 1h and 0 < swap-low-bytes-per-second < swap-high-bytes-per-second")
+		}
+	}
 	if c.Admission.Policy != "concurrency" {
 		return errors.New("admission.policy: expected concurrency")
 	}

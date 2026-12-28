@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"resourcebroker/internal/config"
+	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/providers"
 )
@@ -46,6 +47,7 @@ type catalog struct {
 }
 
 type Manager struct {
+	guard               *host.GuardView
 	mu                  sync.Mutex
 	repo                Repository
 	drivers             map[string]*catalog
@@ -290,6 +292,21 @@ func (m *Manager) inventory() ([]candidate, []Capacity) {
 	return candidates, counts
 }
 
+// SetGuard serializes the admission barrier with offer and confirm. Only
+// live response copies contain this snapshot, never the persisted record.
+func (m *Manager) SetGuard(v *host.GuardView) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := m.guard.Blocker() != v.Blocker()
+	m.guard = v
+	if changed {
+		m.schedule()
+		m.notify()
+	}
+}
+
+func (m *Manager) status(s Status) Status { s.Guard = m.guard; return s }
+
 func (m *Manager) Snapshot(discover bool) Snapshot {
 	if discover {
 		m.discover()
@@ -319,7 +336,7 @@ func (m *Manager) Acquire(r Request) (Status, error) {
 		if !bytes.Equal(digest, old.Digest) {
 			return Status{}, job.ErrConflict
 		}
-		return old.Status, nil
+		return m.status(old.Status), nil
 	}
 	if !errors.Is(err, job.ErrNotFound) {
 		return Status{}, err
@@ -349,7 +366,7 @@ func (m *Manager) Acquire(r Request) (Status, error) {
 	m.order = append(m.order, q.ID)
 	m.schedule()
 	m.notify()
-	return q.Status, nil
+	return m.status(q.Status), nil
 }
 
 func (m *Manager) schedule() {
@@ -362,8 +379,32 @@ func (m *Manager) schedule() {
 			continue
 		}
 		candidates, _ := m.inventory()
-		held := match(q.Request.Needs, candidates)
+		// inventory orders free candidates first. During a pause try
+		// the entire request against only this prefix, even when a
+		// different matching could use a cold slot.
+		ready := candidates
+		block := m.guard.Blocker()
+		if block != "" {
+			if n := slices.IndexFunc(ready, func(c candidate) bool { return c.resource.State == "cold" }); n >= 0 {
+				ready = ready[:n]
+			}
+		}
+		held := match(q.Request.Needs, ready)
 		if len(held) == 0 {
+			reason := "device_unavailable"
+			if len(ready) < len(candidates) && len(match(q.Request.Needs, candidates)) != 0 {
+				reason = block
+			}
+			if q.Reason != reason {
+				next := q.Record
+				next.Reason = reason
+				if err := m.repo.SaveLease(next); err != nil {
+					log.Printf("queue lease %s: %v", id, err)
+					continue
+				}
+				q.Record = next
+				m.notify()
+			}
 			continue
 		}
 		next := q.Record
@@ -390,10 +431,10 @@ func (m *Manager) Status(id string) (Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if q := m.leases[id]; q != nil {
-		return q.Status, nil
+		return m.status(q.Status), nil
 	}
 	r, err := m.repo.LeaseByID(id)
-	return r.Status, err
+	return m.status(r.Status), err
 }
 
 func (m *Manager) Wait(ctx context.Context, id string, d time.Duration) (Status, error) {

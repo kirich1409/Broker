@@ -41,21 +41,26 @@ type cleanup struct {
 }
 
 type Coordinator struct {
-	ramRetry       chan struct{}
-	forecastBudget time.Duration
+	ramRetry        chan struct{}
+	experimentalRAM bool
+	forecastBudget  time.Duration
 
-	hostSample  atomic.Pointer[host.Sample]
-	cleanup     map[string]cleanup
-	retry       chan struct{}
-	queueBytes  int
-	revision    int64
-	started     time.Time
-	configIssue string
-	Leases      *leases.Manager
-	dir         string
-	db          *store.Store
-	vault       *artifacts.Vault
-	work        sync.WaitGroup
+	hostSample   atomic.Pointer[host.Sample]
+	guard        host.Guard
+	guardEnabled atomic.Bool
+	guardView    atomic.Pointer[host.GuardView]
+	guardTimer   *time.Timer
+	cleanup      map[string]cleanup
+	retry        chan struct{}
+	queueBytes   int
+	revision     int64
+	started      time.Time
+	configIssue  string
+	Leases       *leases.Manager
+	dir          string
+	db           *store.Store
+	vault        *artifacts.Vault
+	work         sync.WaitGroup
 	// Only the coordinator admits, cancels and releases jobs. External
 	// processes, waiters and file copies run outside this critical section.
 	mu      sync.Mutex
@@ -69,14 +74,19 @@ type Coordinator struct {
 	waiters chan struct{}
 }
 
-func Open(dir string) (*Coordinator, error) { return open(dir, nil) }
+func Open(dir string) (*Coordinator, error) { return open(dir, nil, host.Observe) }
 
 // OpenExperimental is restricted to a separate, incompatible fixture profile.
 func OpenExperimental(dir string, ram memorybudget.Config) (*Coordinator, error) {
-	return open(dir, &ram)
+	return open(dir, &ram, host.Observe)
 }
 
-func open(dir string, ram *memorybudget.Config) (*Coordinator, error) {
+// OpenWithObserver injects the host stream for isolated acceptance runs.
+func OpenWithObserver(dir string, observe func(<-chan struct{}, func() bool, func(*host.Sample))) (*Coordinator, error) {
+	return open(dir, nil, observe)
+}
+
+func open(dir string, ram *memorybudget.Config, observe func(<-chan struct{}, func() bool, func(*host.Sample))) (*Coordinator, error) {
 	cfg, err := config.Read(dir)
 	if err != nil {
 		return nil, err
@@ -91,9 +101,8 @@ func open(dir string, ram *memorybudget.Config) (*Coordinator, error) {
 		return nil, err
 	}
 	c := &Coordinator{forecastBudget: 25 * time.Millisecond, dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
-	if ram != nil {
-		c.ramRetry = make(chan struct{}, 1)
-	}
+	c.ramRetry = make(chan struct{}, 1)
+	c.experimentalRAM = ram != nil
 	c.delays.init()
 	if err = c.recover(); err == nil {
 		c.vault, err = artifacts.Open(dir, db, cfg.Artifacts.QuotaBytes)
@@ -105,10 +114,11 @@ func open(dir string, ram *memorybudget.Config) (*Coordinator, error) {
 		db.Close()
 		return nil, err
 	}
+	c.configureGuard(cfg.Guard)
 	c.work.Add(2)
 	go func() {
 		defer c.work.Done()
-		host.Observe(c.stopped, c.hostSample.Store)
+		observe(c.stopped, c.guardEnabled.Load, c.publishHost)
 	}()
 	go c.maintenance()
 	return c, nil
@@ -193,6 +203,9 @@ func (c *Coordinator) Stop() {
 		return
 	}
 	c.closing = true
+	if c.guardTimer != nil {
+		c.guardTimer.Stop()
+	}
 	close(c.stopped)
 	c.Leases.Stop()
 	for _, cancel := range c.active {
@@ -321,12 +334,15 @@ func (c *Coordinator) scheduleLocked() error {
 		}
 		limit := c.profile.Pools[p.claim.Pool].Capacity
 		reason := usage.Blocked(p.claim, limit)
+		if reason == "" {
+			reason = c.guardView.Load().Blocker()
+		}
 		if reason != "" {
 			if reason != p.reason {
 				if err := c.db.Waiting(p.id, reason); err != nil {
 					return err
 				}
-				if p.reason == "" {
+				if p.reason == "" && (reason == "pool_full" || reason == "workspace_busy") {
 					c.forecast(p, reason, usage)
 				}
 				p.reason = reason
@@ -398,7 +414,7 @@ func (c *Coordinator) claim(p *pending, req *job.SubmitRequest, limit int, cance
 	d := memorybudget.Decision{State: "start"}
 	var err error
 	var targets []leases.Target
-	if c.ramRetry != nil {
+	if c.experimentalRAM {
 		if p.ramBy.IsZero() {
 			p.ramBy = time.Now().Add(time.Duration(memorybudget.TimeoutMS) * time.Millisecond)
 		}
@@ -607,6 +623,7 @@ func (c *Coordinator) Status(id string) (job.Job, error) {
 		return job.Job{}, job.ErrInvalid
 	}
 	j, err := c.db.Status(id)
+	j.Guard = c.guardView.Load()
 	if err != nil || j.State != job.Queued {
 		return j, err
 	}
@@ -614,7 +631,9 @@ func (c *Coordinator) Status(id string) (job.Job, error) {
 	c.explainQueue(page, true)
 	if page[0].Queue == nil {
 		// The job left the queue between the SQL read and the snapshot.
-		return c.db.Status(id)
+		j, err = c.db.Status(id)
+		j.Guard = c.guardView.Load()
+		return j, err
 	}
 	return page[0], nil
 }
@@ -639,6 +658,7 @@ func (c *Coordinator) Wait(ctx context.Context, id string, d time.Duration) (job
 		c.mu.Unlock()
 		j, err := c.db.Status(id)
 		if err != nil || j.Finished != nil {
+			j.Guard = c.guardView.Load()
 			return j, err
 		}
 		select {
@@ -687,9 +707,13 @@ func (c *Coordinator) Capabilities() (any, error) {
 	classes := []map[string]any{}
 	for _, name := range names {
 		pool := c.profile.Workloads[name].Pool
-		classes = append(classes, map[string]any{"workload": name, "available": usage.Pools[pool] < c.profile.Pools[pool].Capacity})
+		classes = append(classes, map[string]any{"workload": name, "available": usage.Pools[pool] < c.profile.Pools[pool].Capacity && c.guardView.Load().Blocker() == ""})
 	}
-	return map[string]any{"workloads": classes, "max-execution": c.profile.Timeouts.MaxExecution, "resources": s.Resources}, nil
+	out := map[string]any{"workloads": classes, "max-execution": c.profile.Timeouts.MaxExecution, "resources": s.Resources}
+	if v := c.guardView.Load(); v != nil {
+		out["pressure-guard"] = v
+	}
+	return out, nil
 }
 
 func (c *Coordinator) WaitLease(ctx context.Context, id string, d time.Duration) (leases.Status, error) {

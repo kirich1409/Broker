@@ -32,7 +32,7 @@ func same(a Assignment, r providers.Resource) bool {
 	return r.ID == a.ID && r.Generation == a.Generation && r.State == "busy" && r.Type == a.Type && len(r.Connection) > 0
 }
 
-func (m *Manager) prepareOne(ctx context.Context, a Assignment) (Assignment, error) {
+func (m *Manager) prepareOne(ctx context.Context, a Assignment, readyOnly bool) (Assignment, error) {
 	d := m.drivers[a.Provider]
 	if d == nil {
 		return a, job.ErrUnavailable
@@ -52,6 +52,16 @@ func (m *Manager) prepareOne(ctx context.Context, a Assignment) (Assignment, err
 					break
 				}
 				if item.ID == a.ID && item.Instance == a.Instance && (item.State == "free" || item.State == "cold") {
+					if !a.Cold && item.State == "cold" {
+						// A retry cannot turn a ready-only admission into
+						// a cold start, including a pause since admission.
+						m.mu.Lock()
+						paused := m.guard.Blocker() != ""
+						m.mu.Unlock()
+						if readyOnly || paused {
+							break
+						}
+					}
 					r, err = d.client.Prepare(ctx, a.operation("prepare"))
 					break
 				}
@@ -65,6 +75,15 @@ func (m *Manager) prepareOne(ctx context.Context, a Assignment) (Assignment, err
 	a.Connection = r.Connection
 	a.Memory = r.Memory
 	return a, nil
+}
+
+// A newer list may have withdrawn a ready instance since the offer.
+// Under a pause, only the same, still-ready instance can be prepared.
+func (m *Manager) needsStart(a Assignment) bool {
+	d := m.drivers[a.Provider]
+	return a.Cold || d == nil || !d.online || !slices.ContainsFunc(d.items, func(r providers.Resource) bool {
+		return r.ID == a.ID && r.Instance == a.Instance && r.Type == a.Type && r.State == "free"
+	})
 }
 
 // Confirm is the only call returning a newly minted bearer token. A replay
@@ -81,9 +100,27 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 		m.mu.Unlock()
 		return Grant{Status: st}, nil
 	}
+	if q.State == "queued" && (q.Reason == "memory_pressure" || q.Reason == "swap_activity") {
+		defer m.mu.Unlock()
+		return Grant{Status: m.status(q.Status)}, nil
+	}
 	if q.State != "offered" || !time.Now().Before(q.deadline) {
 		m.mu.Unlock()
 		return Grant{}, job.ErrUnavailable
+	}
+	if reason := m.guard.Blocker(); reason != "" && slices.ContainsFunc(q.Held, m.needsStart) {
+		defer m.mu.Unlock()
+		// No preparation has started. Release the whole matching in one
+		// transaction and keep the original position and acquire-id.
+		next := q.Record
+		next.State, next.Reason, next.Held, next.ConfirmBy = "queued", reason, nil, 0
+		if err := m.repo.SaveLease(next); err != nil {
+			return Grant{}, err
+		}
+		q.Record, q.deadline = next, time.Time{}
+		m.notify()
+		m.schedule()
+		return Grant{Status: m.status(q.Status)}, nil
 	}
 	next := q.Record
 	next.State = "preparing"
@@ -128,6 +165,7 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 	ctx, cancel := context.WithTimeout(m.ctx, m.prepare)
 	defer cancel()
 	q.cancel = cancel
+	readyOnly := m.guard.Blocker() != ""
 	m.notify()
 	m.mu.Unlock()
 
@@ -138,7 +176,7 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, err := m.prepareOne(ctx, a)
+			r, err := m.prepareOne(ctx, a, readyOnly)
 			prepared[i] = r
 			if err != nil {
 				if ctx.Err() == nil {

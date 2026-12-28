@@ -73,7 +73,7 @@ func leaseState(state string) string {
 
 func leaseReason(reason string) string {
 	switch reason {
-	case "", "device_unavailable", "released", "cancelled", "offer_expired", "ttl_expired", "prepare_failed", "prepare_timeout",
+	case "", "memory_pressure", "swap_activity", "device_unavailable", "released", "cancelled", "offer_expired", "ttl_expired", "prepare_failed", "prepare_timeout",
 		"storage_failure", "cleanup_unconfirmed", "broker_restart", "process_cleanup_pending", "reconciliation_failed", "provider_lost":
 		return reason
 	}
@@ -91,19 +91,29 @@ const leaseBase = `SELECT sequence,acquire_id,state,
  coalesce((SELECT reason FROM lease_events e WHERE e.acquire_id=l.acquire_id ORDER BY sequence DESC LIMIT 1),
  json_extract(record,'$.reason'),'') AS reason FROM leases l`
 
-const leaseSummary = `SELECT p.sequence,p.acquire_id,p.task,p.state,p.reason,p.accepted,count(e.sequence),
+// Confirm can return a whole offer to the queue. Sum every completed
+// queued span, including adjacent spans when only the reason changed.
+const leaseSummary = `, spans AS (
+ SELECT e.acquire_id,e.sequence,e.at_ms,e.kind,e.state,
+ lead(e.at_ms) OVER (PARTITION BY e.acquire_id ORDER BY e.sequence) AS next_ms
+ FROM page p CROSS JOIN lease_events e USING(acquire_id)
+)
+ SELECT p.sequence,p.acquire_id,p.task,p.state,p.reason,p.accepted,count(e.sequence),
  min(e.at_ms) FILTER(WHERE e.kind='state' AND e.state='queued'),
  min(e.at_ms) FILTER(WHERE e.kind='state' AND e.state='offered'),
  min(e.at_ms) FILTER(WHERE e.kind='state' AND e.state='granted'),
  min(e.at_ms) FILTER(WHERE e.kind='state' AND e.state='releasing'),
- min(e.at_ms) FILTER(WHERE e.kind='state' AND e.state IN ('released','cancelled','failed','expired','interrupted'))
- FROM page p LEFT JOIN lease_events e USING(acquire_id)
+ min(e.at_ms) FILTER(WHERE e.kind='state' AND e.state IN ('released','cancelled','failed','expired','interrupted')),
+ sum(e.next_ms-e.at_ms) FILTER(WHERE e.state='queued'),
+ count(*) FILTER(WHERE e.next_ms<e.at_ms)
+ FROM page p LEFT JOIN spans e USING(acquire_id)
  GROUP BY p.sequence ORDER BY p.sequence DESC`
 
 func scanLeaseSummary(row interface{ Scan(...any) error }) (LeaseSummary, error) {
 	var l LeaseSummary
-	var queued, offered, granted, releasing, end *int64
-	err := row.Scan(&l.Sequence, &l.Acquire, &l.Task, &l.State, &l.Reason, &l.Accepted, &l.Events, &queued, &offered, &granted, &releasing, &end)
+	var queued, offered, granted, releasing, end, waiting *int64
+	var backward int
+	err := row.Scan(&l.Sequence, &l.Acquire, &l.Task, &l.State, &l.Reason, &l.Accepted, &l.Events, &queued, &offered, &granted, &releasing, &end, &waiting, &backward)
 	interval := func(a, b *int64) *int64 {
 		if a == nil || b == nil || *a < 0 || *b < *a {
 			return nil
@@ -111,8 +121,15 @@ func scanLeaseSummary(row interface{ Scan(...any) error }) (LeaseSummary, error)
 		ms := *b - *a
 		return &ms
 	}
-	l.Wait = interval(queued, offered)
-	l.Reserved = interval(offered, end)
+	if backward == 0 && l.State != "queued" {
+		l.Reserved = interval(offered, end)
+		if first := interval(queued, offered); first != nil && waiting != nil {
+			l.Wait = waiting
+			if l.Reserved != nil {
+				*l.Reserved -= *waiting - *first
+			}
+		}
+	}
 	l.Lease = interval(granted, releasing)
 	l.Cleanup = interval(releasing, end)
 	l.State, l.Reason = leaseState(l.State), leaseReason(l.Reason)
