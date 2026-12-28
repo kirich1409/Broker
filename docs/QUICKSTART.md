@@ -51,6 +51,8 @@ Review the scope, paths and permissions. Repeat a selected command with the prin
 
 Restart the client and ask it to call `capabilities`. MCP defaults to observation. Use `--full-access` only for trusted clients that need permission to run commands and write files, including outside the configured project. To remove an integration or switch permissions, repeat the original selection with `--undo`, omit `--full-access` and confirm the new preview. Resolve manual edits before proceeding. See the [client examples](../README.md#подключить-агента).
 
+[Claude Code and Cursor CLI](CLAUDE_CURSOR.md) use manual MCP configuration. Check the coordinator separately with `broker capabilities` using the same profile. A connected stdio adapter can still report a healthy connection when the coordinator is offline.
+
 ## Preview a profile
 
 After `make install`, try `"$HOME/.local/bin/broker" init xcode`. The default action prints the complete proposed TOML. Choose `minimal` (default), `gradle-android`, `xcode` or `node-playwright`. Each uses one shared build slot unless you set `--capacity`. ADB is disabled unless you explicitly pass `--serial`. Keep that output private.
