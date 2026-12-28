@@ -156,10 +156,10 @@ func TestForecastBeforeStartAndScore(t *testing.T) {
 		a, err := s.Enqueue(r, digest, scheduler.Claim{Pool: "compute"}, time.Minute)
 		require(err)
 		if id == "held" {
-			s.Forecast(a.ID, "pool_full", w, r, 1, false)
+			s.Forecast(t.Context(), a.ID, "pool_full", w, r, 1, false)
 		}
 		require(s.Reserve(a.ID, 1))
-		s.Forecast(a.ID, "", w, r, 0, false)
+		s.Forecast(t.Context(), a.ID, "", w, r, 0, false)
 		pending, err := s.Status(a.ID)
 		require(err)
 		if pending.Started != nil || pending.Shadow == nil || pending.Shadow.Launch == nil || pending.Shadow.Launch.Outcome != "pending" {
@@ -215,8 +215,8 @@ func TestForecastBeforeStartAndScore(t *testing.T) {
 	s.Close()
 	s, err = Open(dir)
 	require(err)
-	s.Forecast(held.ID, "", w, r, 0, false)
-	s.Forecast(held.ID, "workspace_busy", w, r, 1, false)
+	s.Forecast(t.Context(), held.ID, "", w, r, 0, false)
+	s.Forecast(t.Context(), held.ID, "workspace_busy", w, r, 1, false)
 	page, err := s.Jobs(t.Context(), Filter{})
 	require(err)
 	if len(page.Jobs) != 9 || !reflect.DeepEqual(page.Jobs[2].Shadow, held.Shadow) {

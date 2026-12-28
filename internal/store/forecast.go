@@ -152,9 +152,7 @@ func recommend(f *job.MemoryForecast, peaks []int64) {
 
 // Forecast observes a decision already made by concurrency. Its separate
 // statement cannot roll back a claim or prevent the coordinator from running.
-func (s *Store) Forecast(id, blocked string, w job.Workspace, r job.SubmitRequest, other int, missing bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
-	defer cancel()
+func (s *Store) Forecast(ctx context.Context, id, blocked string, w job.Workspace, r job.SubmitRequest, other int, missing bool) {
 	phase := "launch"
 	if blocked != "" {
 		phase = "blocked"
