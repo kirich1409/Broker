@@ -119,6 +119,9 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 			if q.Used >= q.Capacity {
 				q.Reasons = append(q.Reasons, "pool_full")
 			}
+			if !p.ramBy.IsZero() && strings.HasPrefix(p.reason, "ram_") {
+				q.Reasons = append(q.Reasons, p.reason)
+			}
 			// A holder can change after the page read. Take the primary
 			// reason and all concurrent blockers from the same snapshot.
 			if len(q.Reasons) > 0 {
@@ -126,6 +129,9 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 			}
 			if detail {
 				c.delays.details(q, pool, root, ahead[root], now)
+				if !p.ramBy.IsZero() {
+					q.Estimate = &job.WaitEstimate{Status: "insufficient", Reason: "ram_pending"}
+				}
 			}
 			j.Queue = q
 		}

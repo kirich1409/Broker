@@ -541,6 +541,12 @@ func (m *Manager) Release(token string) (Status, error) {
 // Pin starts only at command admission. Queuing and polling do not extend TTL.
 
 func (m *Manager) Pin(token, id string, cancel context.CancelCauseFunc) ([]Target, func(), error) {
+	return m.PinIf(token, id, cancel, func(r Record, _ time.Time) error { return m.repo.SaveLease(r) })
+}
+
+// PinIf publishes the in-memory pin only after the combined command and
+// lease reservation commits. A deferred command must not restart the TTL.
+func (m *Manager) PinIf(token, id string, cancel context.CancelCauseFunc, commit func(Record, time.Time) error) ([]Target, func(), error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	q := m.lookup(token)
@@ -550,7 +556,11 @@ func (m *Manager) Pin(token, id string, cancel context.CancelCauseFunc) ([]Targe
 	next := q.Record
 	next.InUse = true
 	next.Jobs = append(slices.Clone(q.Jobs), id)
-	if err := m.repo.SaveLease(next); err != nil {
+	var expires time.Time
+	if len(q.pins) == 0 {
+		expires = q.deadline
+	}
+	if err := commit(next, expires); err != nil {
 		return nil, nil, err
 	}
 	q.Record = next
