@@ -1,0 +1,19 @@
+{"test": "history", "samples": 10000, "p95_ms": 0.348, "rss_mib": 28.34, "cpu_s": 0.8, "fds": 11}
+{"test": "checkpoint", "approximate_count": 250, "rss_mib": 29.61, "cpu_s": 1.76, "fds": 33}
+{"test": "checkpoint", "approximate_count": 500, "rss_mib": 30.23, "cpu_s": 2.74, "fds": 20}
+{"test": "checkpoint", "approximate_count": 750, "rss_mib": 30.56, "cpu_s": 3.78, "fds": 33}
+{"test": "checkpoint", "approximate_count": 1000, "rss_mib": 31.12, "cpu_s": 4.75, "fds": 12}
+{"test": "commands", "requests": 1000, "cancelled": 59, "wall_s": 3.85, "rss_mib": 31.12, "cpu_s": 4.75, "fds": 11}
+{"test": "output_1GiB", "bytes_kept": 8388608, "rss_mib": 31.14, "cpu_s": 4.87, "fds": 11}
+{"test": "web_sse", "rss_mib": 15.81, "cpu_s": 0.02, "fds": 10, "core": {"rss_mib": 32.47, "cpu_s": 4.93, "fds": 14}, "cpu_pct": 0.066}
+{"test": "web_closed", "rss_mib": 32.47, "cpu_s": 4.93, "fds": 13}
+{"test": "idle", "elapsed_s": 60, "cpu_pct": 0.0166, "rss_mib": 32.47, "cpu_s": 4.94, "fds": 12}
+{"test": "idle", "elapsed_s": 120, "cpu_pct": 0.0166, "rss_mib": 32.47, "cpu_s": 4.95, "fds": 12}
+{"test": "idle", "elapsed_s": 180, "cpu_pct": 0.0166, "rss_mib": 32.47, "cpu_s": 4.96, "fds": 12}
+{"test": "idle", "elapsed_s": 240, "cpu_pct": 0.0166, "rss_mib": 32.47, "cpu_s": 4.97, "fds": 12}
+{"test": "idle", "elapsed_s": 300, "cpu_pct": 0.0166, "rss_mib": 32.5, "cpu_s": 4.98, "fds": 12}
+{"test": "idle", "elapsed_s": 360, "cpu_pct": 0.0166, "rss_mib": 32.5, "cpu_s": 4.99, "fds": 12}
+{"test": "idle", "elapsed_s": 420, "cpu_pct": 0.0143, "rss_mib": 32.5, "cpu_s": 4.99, "fds": 12}
+{"test": "idle", "elapsed_s": 481, "cpu_pct": 0.0146, "rss_mib": 32.5, "cpu_s": 5.0, "fds": 12}
+{"test": "idle", "elapsed_s": 541, "cpu_pct": 0.0148, "rss_mib": 32.5, "cpu_s": 5.01, "fds": 12}
+{"test": "idle", "elapsed_s": 600, "cpu_pct": 0.015, "rss_mib": 32.5, "cpu_s": 5.02, "fds": 12}
