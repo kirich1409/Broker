@@ -31,6 +31,8 @@ func TestPanelSessionAndBoundary(t *testing.T) {
 	}
 	origin := "http://" + host
 	call("GET", "/api/v1/overview", "", "", "", "", 401)
+	call("GET", "/api/v1/leases", "", "", "", "", 401)
+	call("GET", "/api/v1/leases/acq_example", "", "", "", "", 401)
 	call("POST", "/session", "https://invalid.example", p.login, "", "", 403)
 	call("POST", "/session", origin, "wrong", "", "", 403)
 	login := call("POST", "/session", origin, p.login, "", "", 200)
@@ -48,6 +50,11 @@ func TestPanelSessionAndBoundary(t *testing.T) {
 	call("PATCH", "/api/v1/settings", "", "", header.CSRF, "{}", 403)
 	call("PATCH", "/api/v1/settings", origin, "", header.CSRF, `{"providers":{"x":{}}}`, 400)
 	call("POST", "/api/v1/submit", origin, "", header.CSRF, "{}", 405)
+	call("POST", "/api/v1/leases", origin, "", "", "", 405)
+	call("GET", "/api/v1/leases", "https://invalid.example", "", "", "", 403)
+	for _, path := range []string{"?before=bad", "?after=1", "?from=3&from=4", "?lease-id=bad", "/acq_example?before=1", "/acq_example/logs"} {
+		call("GET", "/api/v1/leases"+path, "", "", "", "", 400)
+	}
 	for _, path := range []string{"logs", "release", "acquire", "artifact", "../broker.toml"} {
 		call("GET", "/api/v1/"+path, "", "", "", "", 404)
 	}
@@ -57,5 +64,33 @@ func TestPanelSessionAndBoundary(t *testing.T) {
 	p.ServeHTTP(w, r)
 	if w.Code != 403 {
 		t.Fatalf("untrusted Host accepted, code %d", w.Code)
+	}
+}
+
+func TestWebProjections(t *testing.T) {
+	const task = `{"job-id":"job_public","artifacts":[{"name":"secret-output"}],"log-expires-at":1,
+ "argv":["secret-command"],"env":{"key":"secret-env"},"memory-shadow":{"launch":{"decision":"start"}}}`
+	const jobs = `{"jobs":[` + task + `]}`
+	const lease = `{"acquire-id":"acq_public","task-id":"<public>","record":"secret-record",
+ "lease-id":"secret-token","connection":{"address":"secret-address"},"request-id":"secret-request"}`
+	for method, raw := range map[string]string{
+		"v1.jobs": jobs, "v1.status": task,
+		"v1.leases":       `{"leases":[` + lease + `]}`,
+		"v1.lease-events": `{"lease":` + lease + `,"events":[{"kind":"state","resources":2,"jobs":1,"id":"secret-resource"}]}`,
+		"v1.overview": `{"active":` + jobs + `,"leases":{"requests":[` + lease + `],
+ "resources":[{"variants":[["secret-tag"]],"choices":{"key":["secret-choice"]}}]}}`,
+	} {
+		data := projection(method)
+		if err := json.Unmarshal([]byte(raw), data); err != nil {
+			t.Fatal(method, err)
+		}
+		stripPrivate(data)
+		body, err := json.Marshal(data)
+		if err != nil || strings.Contains(string(body), "secret") || strings.Contains(string(body), "log-expires-at") || !strings.Contains(string(body), "public") {
+			t.Fatalf("unsafe or empty %s projection", method)
+		}
+		if method == "v1.status" && !strings.Contains(string(body), "memory-shadow") {
+			t.Fatal("missing forecast")
+		}
 	}
 }

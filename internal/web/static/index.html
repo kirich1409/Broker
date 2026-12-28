@@ -29,20 +29,28 @@
     <div id="issue" role="alert" hidden></div>
     <section id="overview"></section>
     <section id="history" hidden>
+      <div class="switch history-tabs" role="group" aria-label="Вид истории">
+        <button type="button" class="selected" data-history="jobs" aria-pressed="true" data-icon="slots">Задачи</button>
+        <button type="button" data-history="leases" aria-pressed="false" data-icon="clock">Аренды</button>
+      </div>
       <form class="filters" id="filters">
         <select name="period" aria-label="Период">
           <option value="1">За час</option>
           <option value="24" selected>За сутки</option>
           <option value="168">За 7 дней</option>
           <option value="720">За 30 дней</option>
+          <option value="8760">За год</option>
+          <option value="undated" data-for="leases" hidden disabled>Без даты</option>
         </select>
-        <select name="workload" aria-label="Класс"></select>
-        <select name="pool" aria-label="Пул"></select>
-        <select name="state" aria-label="Статус"></select>
-        <input name="task-id" placeholder="ID общей задачи" aria-label="ID общей задачи" maxlength="128">
+        <select data-for="jobs" name="workload" aria-label="Класс"></select>
+        <select data-for="jobs" name="pool" aria-label="Пул"></select>
+        <select data-for="jobs" name="state" aria-label="Статус"></select>
+        <input data-for="jobs" name="task-id" placeholder="ID общей задачи" aria-label="ID общей задачи" maxlength="128">
+        <input data-for="leases" name="acquire-id" placeholder="ID аренды • acq_…" aria-label="ID аренды" aria-describedby="lease-filter-error" maxlength="124" autocomplete="off" disabled hidden>
         <button type="submit" class="primary">Показать</button>
         <button type="reset">Сбросить</button>
       </form>
+      <p id="lease-filter-error" role="alert" hidden>Укажите публичный ID аренды вида acq_… или оставьте поле пустым.</p>
       <div id="report"></div>
     </section>
     <section id="settings" hidden></section>

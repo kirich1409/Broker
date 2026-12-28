@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 
 	"resourcebroker/internal/api"
 	"resourcebroker/internal/config"
+	"resourcebroker/internal/coordinator"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/store"
 )
@@ -189,6 +191,12 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			method = "v1.overview"
 		case path == "/api/v1/settings":
 			method = "v1.settings"
+		case path == "/api/v1/leases", strings.HasPrefix(path, "/api/v1/leases/"):
+			method, params = leaseQuery(r)
+			if method == "" {
+				deny(w, 400, "invalid_params")
+				return
+			}
 		case path == "/api/v1/jobs" || path == "/api/v1/metrics":
 			filter, ok := query(r)
 			if !ok {
@@ -208,8 +216,8 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(w, 405, "method_not_allowed")
 		return
 	}
-	var data json.RawMessage
-	if err = p.call(r.Context(), method, params, &data); err != nil {
+	data := projection(method)
+	if err = p.call(r.Context(), method, params, data); err != nil {
 		var rpc *api.RPCError
 		if errors.As(err, &rpc) {
 			code := 400
@@ -227,17 +235,92 @@ func (p *panel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		deny(w, 503, "broker_unavailable")
 		return
 	}
-	if method == "v1.status" {
-		var j job.Job
-		if json.Unmarshal(data, &j) != nil {
-			deny(w, 502, "invalid_response")
-			return
-		}
-		j.Artifacts = nil // avoid forwarding workspace-relative output paths
-		write(w, 200, j)
-		return
-	}
+	stripPrivate(data)
 	write(w, 200, data)
+}
+
+// No untyped RPC passthrough to the browser. The Unix API can grow extra
+// fields without automatically exposing them to a dashboard session.
+func projection(method string) any {
+	switch method {
+	case "v1.overview":
+		return new(coordinator.Overview)
+	case "v1.settings", "v1.apply":
+		return new(coordinator.Settings)
+	case "v1.status":
+		return new(job.Job)
+	case "v1.jobs":
+		return new(store.Page)
+	case "v1.metrics":
+		return new(store.Metrics)
+	case "v1.leases":
+		return new(store.LeasePage)
+	case "v1.lease-events":
+		return new(store.LeaseTimeline)
+	}
+	return nil
+}
+
+func stripPrivate(data any) {
+	switch item := data.(type) {
+	case *job.Job:
+		item.Artifacts, item.LogExpiresAt = nil, nil
+	case *store.Page:
+		for i := range item.Jobs {
+			stripPrivate(&item.Jobs[i])
+		}
+	case *coordinator.Overview:
+		stripPrivate(&item.Active)
+		item.Instances = nil
+		for i := range item.Leases.Resources {
+			r := &item.Leases.Resources[i]
+			r.Variants, r.Choices = nil, nil
+		}
+	}
+}
+
+func leaseQuery(r *http.Request) (string, any) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return "", nil
+	}
+	var f store.LeaseFilter
+	var timeline store.TimelineFilter
+	detail := r.URL.Path != "/api/v1/leases"
+	keys := map[string]*int64{"from": &f.From, "to": &f.To, "before": &f.Before}
+	if detail {
+		timeline.Acquire = strings.TrimPrefix(r.URL.Path, "/api/v1/leases/")
+		if timeline.Acquire == "" || strings.Contains(timeline.Acquire, "/") {
+			return "", nil
+		}
+		keys = map[string]*int64{"after": &timeline.After}
+	}
+	for k, values := range q {
+		if len(values) != 1 {
+			return "", nil
+		}
+		v := values[0]
+		switch {
+		case !detail && k == "acquire-id":
+			f.Acquire = v
+		case !detail && k == "undated" && (v == "true" || v == "false"):
+			f.Undated = v == "true"
+		case k == "limit":
+			f.Limit, err = strconv.Atoi(v)
+			timeline.Limit = f.Limit
+		case keys[k] != nil:
+			*keys[k], err = strconv.ParseInt(v, 10, 64)
+		default:
+			return "", nil
+		}
+		if err != nil {
+			return "", nil
+		}
+	}
+	if detail {
+		return "v1.lease-events", timeline
+	}
+	return "v1.leases", f
 }
 
 func query(r *http.Request) (store.Filter, bool) {

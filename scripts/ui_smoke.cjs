@@ -38,7 +38,10 @@ async function main(){
   const bugs=[]
   page.setDefaultTimeout(7500)
   page.on('pageerror',err=>bugs.push(err.stack||err.message))
-  page.on('console',m=>{if(m.type()==='error')bugs.push(m.text())})
+  let injecting503=false
+  page.on('console',m=>{
+    if(m.type()==='error'&&!(injecting503&&m.text().includes('503')))bugs.push(m.text())
+  })
   const shot=async n=>{if(shots)await page.screenshot({path:path.join(shots,n+'.png'),fullPage:page.viewportSize().width>480})}
   try {
     await page.goto(url)
@@ -61,14 +64,78 @@ async function main(){
     await shot('overview')
     await page.getByRole('button',{name:'Android · тесты'}).click()
     await page.getByText('Сведения о задаче').waitFor()
+    await page.locator('#memory-detail').getByText('Исход немедленного старта неизвестен.').waitFor()
     assert(!(await page.locator('dialog').textContent()).includes('secretargument'))
     await page.keyboard.press('Escape')
     await page.locator('nav a[href="#history"]').click()
     await page.getByRole('heading',{name:'История задач',exact:true}).waitFor()
+    await page.locator('#memory-summary').waitFor()
     await shot('history')
     await page.locator('select[name=workload]').selectOption('video')
     await page.getByRole('button',{name:'Показать'}).click()
     await page.waitForFunction(()=>document.querySelectorAll('#report tbody tr').length===1)
+    await page.locator('[data-history=leases]').click()
+    await page.locator('#report button[data-lease]').first().waitFor()
+    // Keep an old response pending while changing history sections.
+    let resume
+    const hold=new Promise(resolve=>{resume=resolve})
+    const delayed=url=>url.pathname==='/api/v1/leases/'+s['acquire-id']
+    await page.route(delayed,async route=>{await hold;await route.continue()},{times:1})
+    const started=page.waitForRequest(r=>delayed(new URL(r.url())))
+    const returned=page.waitForResponse(r=>delayed(new URL(r.url())))
+    await page.locator('#report button[data-lease]').click()
+    await started
+    await page.locator('[data-history=jobs]').click()
+    resume()
+    await returned
+    await page.locator('#memory-summary').waitFor()
+    assert(!await page.locator('dialog').isVisible())
+
+    // Give the first page a cursor, fail its first use, then retry it.
+    const leases=url=>url.pathname==='/api/v1/leases'
+    const offsets=[]
+    await page.route(leases,async route=>{
+      const before=new URL(route.request().url()).searchParams.get('before')
+      if(before==='0'){
+        const response=await route.fetch()
+        const data=await response.json()
+        return route.fulfill({json:{...data,next:data.leases[0].sequence}})
+      }
+      offsets.push(before)
+      if(offsets.length===1)return route.fulfill({status:503,json:{reason:'broker_unavailable'}})
+      return route.fulfill({json:{leases:[]}})
+    })
+    await page.locator('[data-history=leases]').click()
+    injecting503=true
+    await page.locator('#next').click()
+    await page.locator('#issue').waitFor()
+    await page.locator('#next').click()
+    await page.getByText('Нет аренд',{exact:true}).waitFor()
+    injecting503=false
+    assert.equal(offsets.length,2)
+    assert.equal(offsets[0],offsets[1])
+    await page.unroute(leases)
+    await page.locator('#prev').click()
+    await page.locator('#report button[data-lease]').waitFor()
+    await page.locator('#filters [name=acquire-id]').fill('bad_id')
+    await page.getByRole('button',{name:'Показать'}).click()
+    await page.locator('#lease-filter-error').waitFor()
+    assert.equal(await page.locator('#report tbody tr').count(),0)
+    assert.equal(await page.locator('#health').textContent(),'На связи')
+    await page.locator('#filters [name=acquire-id]').fill(s['acquire-id'])
+    const filtered=page.waitForResponse(r=>r.url().includes('/api/v1/leases?')&&r.url().includes(s['acquire-id']))
+    await page.getByRole('button',{name:'Показать'}).click()
+    assert.equal((await (await filtered).json()).leases.length,1)
+    const timeline=page.waitForResponse(r=>r.url().includes('/api/v1/leases/'+s['acquire-id']))
+    await page.locator('#report button[data-lease]').click()
+    await page.locator('#timeline').getByText('Выдано',{exact:true}).waitFor()
+    const events=await (await timeline).text()
+    assert(!events.includes(g['lease-id'])&&!events.includes('"connection"')&&!events.includes('"record"'))
+    assert(events.includes('"kind":"state"'))
+    await shot('lease')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-history=jobs]').click()
+    await page.locator('#memory-summary').waitFor()
     await page.locator('nav a[href="#settings"]').click()
     await page.locator('[name=capacity]').fill('1')
     await page.getByText('Проверить изменения').click()
@@ -87,6 +154,18 @@ async function main(){
         await page.locator('#'+key+' .card').first().waitFor()
         if(width===390&&key==='overview')await shot('mobile')
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'mobile overflow on '+key+' at '+width)
+        if(key==='history'){
+          await page.locator('[data-history=leases]').click()
+          await page.locator('#report button[data-lease]').click()
+          await page.locator('#timeline').waitFor()
+          assert(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth),'lease overflow at '+width)
+          await page.keyboard.press('Escape')
+          await page.locator('[data-history=jobs]').click()
+          await page.locator('#report button[data-job]').first().click()
+          await page.locator('#memory-detail').waitFor()
+          assert(await page.locator('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth),'memory overflow at '+width)
+          await page.keyboard.press('Escape')
+        }
       }
     }
     await stop(web)

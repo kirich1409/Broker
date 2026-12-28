@@ -219,6 +219,18 @@ func dispatch(ctx context.Context, c *coordinator.Coordinator, r Request) (any, 
 		} else {
 			result, err = c.Metrics(ctx, p)
 		}
+	case "v1.leases":
+		var p store.LeaseFilter
+		if !decode(r.Params, &p) {
+			return nil, failure(job.ErrInvalid)
+		}
+		result, err = c.LeaseHistory(ctx, p)
+	case "v1.lease-events":
+		var p store.TimelineFilter
+		if !decode(r.Params, &p) {
+			return nil, failure(job.ErrInvalid)
+		}
+		result, err = c.LeaseEvents(ctx, p)
 	case "v1.watch":
 		var p WatchParams
 		if !decode(r.Params, &p) {

@@ -212,3 +212,11 @@ func (c *Coordinator) applyLocked(next config.Profile, preview, save bool) (Sett
 	}
 	return Settings{next, future, ""}, nil
 }
+
+func (c *Coordinator) LeaseHistory(ctx context.Context, f store.LeaseFilter) (store.LeasePage, error) {
+	return c.db.LeaseHistory(ctx, f)
+}
+
+func (c *Coordinator) LeaseEvents(ctx context.Context, f store.TimelineFilter) (store.LeaseTimeline, error) {
+	return c.db.LeaseEvents(ctx, f)
+}
