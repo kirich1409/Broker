@@ -8,6 +8,8 @@
 
 ## Настройка клиентов
 
+`setup` настраивает MCP для Codex и OpenCode. Для [Claude Code и Cursor CLI](CLAUDE_CURSOR.md) используйте ручное подключение по stdio и проверку штатными командами клиента.
+
 ```text
 broker setup [list]
 broker setup codex    (--user | --project DIR) [--mcp] [--hook]
