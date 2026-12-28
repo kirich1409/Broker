@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"resourcebroker/internal/job"
+	"resourcebroker/internal/memorybudget"
 	"resourcebroker/internal/providers"
 )
 
@@ -121,6 +122,7 @@ type Repository interface {
 	ObserveLease(id, phase string, a Assignment) error
 	ObserveCatalog(provider string, items []providers.Resource) error
 	SaveLease(Record) error
+	BeginLease(Record, time.Time) (memorybudget.Decision, error)
 	Status(string) (job.Job, error)
 	LeaseByID(string) (Record, error)
 	LeaseByRequest(string) (Record, error)

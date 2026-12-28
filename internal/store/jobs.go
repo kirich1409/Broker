@@ -72,7 +72,12 @@ func (s *Store) Waiting(id, reason string) error {
 // This single conditional update commits both the pool and workspace claim.
 // The partial unique index on root_key also covers unfinished cleanup.
 func (s *Store) Reserve(id string, capacity int) error {
-	res, err := s.db.Exec(`UPDATE jobs AS j SET state='starting',reason=NULL WHERE job_id=? AND state='queued' AND
+	return reserve(s.db, id, capacity)
+}
+func reserve(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, id string, capacity int) error {
+	res, err := db.Exec(`UPDATE jobs AS j SET state='starting',reason=NULL WHERE job_id=? AND state='queued' AND
   (SELECT count(*) FROM jobs h WHERE h.pool=j.pool AND h.state<>'queued' AND h.released_at_ms IS NULL) < ?`, id, capacity)
 	if err != nil {
 		return err
@@ -204,6 +209,23 @@ func (s *Store) Finish(id string, state job.State, o job.Outcome, files []job.Ar
 	return tx.Commit()
 }
 func (s *Store) Release(id string) error {
-	_, err := s.db.Exec("UPDATE jobs SET released_at_ms=? WHERE job_id=? AND finished_at_ms IS NOT NULL AND released_at_ms IS NULL", time.Now().UnixMilli(), id)
+	const release = "UPDATE jobs SET released_at_ms=? WHERE job_id=? AND finished_at_ms IS NOT NULL AND released_at_ms IS NULL"
+	if s.budget != nil {
+		s.budget.mu.Lock()
+		defer s.budget.mu.Unlock()
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err = tx.Exec(release, time.Now().UnixMilli(), id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec("DELETE FROM ram_reservations WHERE kind='group' AND run=? AND EXISTS(SELECT 1 FROM jobs WHERE job_id=? AND released_at_ms IS NOT NULL)", id, id); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	_, err := s.db.Exec(release, time.Now().UnixMilli(), id)
 	return err
 }

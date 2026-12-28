@@ -1,5 +1,5 @@
-// Package memorybudget is an in-memory admission experiment. The production
-// scheduler does not import it. Times are milliseconds on a single clock.
+// Package memorybudget implements the lab gate and the isolated profile
+// experiment. The default policy remains concurrency. Times are milliseconds.
 package memorybudget
 
 import (

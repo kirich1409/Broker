@@ -7,9 +7,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+	"resourcebroker/internal/memorybudget"
 )
 
 //go:embed migrations/001_jobs.sql
@@ -38,11 +40,14 @@ var retentionSchema string
 
 const currentVersion = 8
 
-type Store struct{ db, reader *sql.DB }
+type Store struct {
+	db, reader *sql.DB
+	budget     *budgetStore
+}
 
 // Opening the writer applies journal_mode=WAL. Check an existing file in
 // read-only mode first so a downgrade cannot even switch the journal mode.
-func checkExisting(uri url.URL) error {
+func checkExisting(uri url.URL, experimental bool) error {
 	info, err := os.Stat(uri.Path)
 	if os.IsNotExist(err) {
 		return nil
@@ -62,15 +67,43 @@ func checkExisting(uri url.URL) error {
 	if err = check.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version < 0 || version > currentVersion {
+	if experimental && version == experimentVersion {
+		return nil
+	}
+	if experimental || version < 0 || version > currentVersion {
 		return fmt.Errorf("unsupported SQLite schema %d", version)
 	}
 	return nil
 }
 
-func Open(dir string) (*Store, error) {
+func Open(dir string) (*Store, error) { return open(dir, nil) }
+
+func OpenExperimental(dir string, c memorybudget.Config) (*Store, error) {
+	if c.Node == "" || len(c.Node) > 128 || c.Read == nil || c.Limit < 0 || c.Reserve < 0 {
+		return nil, fmt.Errorf("invalid RAM experiment")
+	}
+	// No server socket owns an experimental profile. Hold the directory
+	// lock until Close so a second coordinator cannot recover live work.
+	lock, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	s, err := open(dir, &c)
+	if err != nil {
+		lock.Close()
+		return nil, err
+	}
+	s.budget.lock = lock
+	return s, nil
+}
+
+func open(dir string, cfg *memorybudget.Config) (*Store, error) {
 	uri := url.URL{Scheme: "file", Path: filepath.Join(dir, "broker.sqlite")}
-	if err := checkExisting(uri); err != nil {
+	if err := checkExisting(uri, cfg != nil); err != nil {
 		return nil, err
 	}
 	db, err := sql.Open("sqlite3", uri.String()+"?_journal_mode=WAL&_foreign_keys=on&_synchronous=FULL&_busy_timeout=3000&_txlock=immediate&_cache_size=-1024")
@@ -78,7 +111,9 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err = backupBeforeUpgrade(db, dir); err == nil {
+	if cfg != nil {
+		err = initExperiment(db, *cfg)
+	} else if err = backupBeforeUpgrade(db, dir); err == nil {
 		err = migrate(db)
 	}
 	if err != nil {
@@ -92,7 +127,11 @@ func Open(dir string) (*Store, error) {
 	}
 	reader.SetMaxOpenConns(1)
 	reader.SetConnMaxIdleTime(time.Minute)
-	return &Store{db, reader}, nil
+	s := &Store{db: db, reader: reader}
+	if cfg != nil {
+		s.budget = &budgetStore{Reader: memorybudget.NewReader(*cfg)}
+	}
+	return s, nil
 }
 
 func backupBeforeUpgrade(db *sql.DB, dir string) error {
@@ -166,4 +205,10 @@ func migrate(db *sql.DB) error {
 	}
 	return tx.Commit()
 }
-func (s *Store) Close() error { s.reader.Close(); return s.db.Close() }
+func (s *Store) Close() error {
+	if s.budget != nil {
+		defer s.budget.lock.Close()
+	}
+	s.reader.Close()
+	return s.db.Close()
+}

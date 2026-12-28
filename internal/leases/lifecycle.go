@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"resourcebroker/internal/job"
+	"resourcebroker/internal/memorybudget"
 	"resourcebroker/internal/providers"
 )
 
@@ -87,9 +88,40 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 	next := q.Record
 	next.State = "preparing"
 	next.ConfirmBy = 0
-	if err := m.repo.SaveLease(next); err != nil {
+	next.Reason = ""
+	cutoff := time.Now().Add(time.Duration(memorybudget.TimeoutMS) * time.Millisecond)
+	if q.deadline.Before(cutoff) {
+		cutoff = q.deadline
+	}
+	decision, err := m.repo.BeginLease(next, cutoff)
+	if err != nil {
 		m.mu.Unlock()
 		return Grant{}, err
+	}
+	if decision.State != "start" {
+		defer m.mu.Unlock()
+		reason := "ram_" + decision.Reason
+		if decision.State != "wait" || !time.Now().Before(cutoff) {
+			state := "failed"
+			if !time.Now().Before(q.deadline) {
+				state, reason = "expired", "offer_expired"
+			}
+			if err = m.end(q, state, reason); err != nil {
+				return Grant{}, err
+			}
+			m.schedule()
+		} else {
+			// Keep the entire offer for an explicit retry. No provider has
+			// begun work and repeated attempts can only shorten the deadline.
+			offer := q.Record
+			offer.Reason, offer.ConfirmBy = reason, cutoff.UnixMilli()
+			if err = m.repo.SaveLease(offer); err != nil {
+				return Grant{}, err
+			}
+			q.Record, q.deadline = offer, cutoff
+			m.notify()
+		}
+		return Grant{Status: q.Status}, nil
 	}
 	q.Record = next
 	m.observeLease(next)

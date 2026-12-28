@@ -19,11 +19,13 @@ import (
 	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
+	"resourcebroker/internal/memorybudget"
 	"resourcebroker/internal/scheduler"
 	"resourcebroker/internal/store"
 )
 
 type pending struct {
+	ramBy                    time.Time
 	memory                   bool
 	unpin                    func()
 	id, reason               string
@@ -39,6 +41,7 @@ type cleanup struct {
 }
 
 type Coordinator struct {
+	ramRetry       chan struct{}
 	forecastBudget time.Duration
 
 	hostSample  atomic.Pointer[host.Sample]
@@ -66,16 +69,31 @@ type Coordinator struct {
 	waiters chan struct{}
 }
 
-func Open(dir string) (*Coordinator, error) {
+func Open(dir string) (*Coordinator, error) { return open(dir, nil) }
+
+// OpenExperimental is restricted to a separate, incompatible fixture profile.
+func OpenExperimental(dir string, ram memorybudget.Config) (*Coordinator, error) {
+	return open(dir, &ram)
+}
+
+func open(dir string, ram *memorybudget.Config) (*Coordinator, error) {
 	cfg, err := config.Read(dir)
 	if err != nil {
 		return nil, err
 	}
-	db, err := store.Open(dir)
+	var db *store.Store
+	if ram == nil {
+		db, err = store.Open(dir)
+	} else {
+		db, err = store.OpenExperimental(dir, *ram)
+	}
 	if err != nil {
 		return nil, err
 	}
 	c := &Coordinator{forecastBudget: 25 * time.Millisecond, dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
+	if ram != nil {
+		c.ramRetry = make(chan struct{}, 1)
+	}
 	c.delays.init()
 	if err = c.recover(); err == nil {
 		c.vault, err = artifacts.Open(dir, db, cfg.Artifacts.QuotaBytes)
@@ -121,6 +139,7 @@ func (c *Coordinator) recover() error {
 func (c *Coordinator) maintenance() {
 	defer c.work.Done()
 	var observations store.MemoryCursor
+	var ramTick <-chan time.Time
 	timer := time.NewTicker(time.Minute)
 	defer timer.Stop()
 	for {
@@ -134,6 +153,18 @@ func (c *Coordinator) maintenance() {
 			case <-time.After(time.Second):
 			}
 			c.retryCleanup()
+		case <-c.ramRetry:
+			if ramTick == nil {
+				ramTick = time.After(250 * time.Millisecond)
+			}
+		case <-ramTick:
+			ramTick = nil
+			c.mu.Lock()
+			if err := c.scheduleLocked(); err != nil {
+				log.Printf("RAM admission: %v", err)
+				c.retryRAM()
+			}
+			c.mu.Unlock()
 		case <-c.Leases.Events():
 			c.mu.Lock()
 			if err := c.scheduleLocked(); err != nil {
@@ -269,6 +300,16 @@ func (c *Coordinator) scheduleLocked() error {
 	}
 	for i := 0; i < len(c.queue); {
 		p := c.queue[i]
+		if !p.ramBy.IsZero() {
+			if !time.Now().Before(p.ramBy) {
+				if err := c.finishQueued(p, job.Failed, "ram_timeout"); err != nil {
+					return err
+				}
+				c.remove(i)
+				continue
+			}
+			c.retryRAM()
+		}
 		if p.request.LeaseID != "" {
 			if _, err := c.Leases.Access(p.request.LeaseID); err != nil {
 				if err := c.finishQueued(p, job.Failed, "lease_inactive"); err != nil {
@@ -300,11 +341,9 @@ func (c *Coordinator) scheduleLocked() error {
 			}
 		} else {
 			ctx, cancel := context.WithCancelCause(context.Background())
-			if req.LeaseID != "" {
-				targets, unpin, e := c.Leases.Pin(req.LeaseID, p.id, cancel)
-				if e != nil {
-					cancel(e)
-				}
+			d, e := c.claim(p, &req, limit, cancel)
+			if e != nil || d.State != "start" {
+				cancel(e)
 				if errors.Is(e, job.ErrLease) {
 					if e = c.finishQueued(p, job.Failed, "lease_inactive"); e != nil {
 						return e
@@ -315,23 +354,23 @@ func (c *Coordinator) scheduleLocked() error {
 				if e != nil {
 					return e
 				}
-				p.unpin = unpin
-				req.LeaseID = ""
-				data, _ := json.Marshal(targets)
-				if req.Env == nil {
-					req.Env = map[string]string{}
-				} else {
-					req.Env = maps.Clone(req.Env)
+				reason := "ram_" + d.Reason
+				if d.State == "wait" {
+					c.retryRAM()
+					if reason != p.reason {
+						if err := c.db.Waiting(p.id, reason); err != nil {
+							return err
+						}
+						p.reason = reason
+					}
+					i++
+					continue
 				}
-				req.Env["BROKER_TARGETS"] = string(data)
-			}
-			if err = c.db.Reserve(p.id, limit); err != nil {
-				cancel(err)
-				if p.unpin != nil {
-					p.unpin()
-					p.unpin = nil
+				if e = c.finishQueued(p, job.Failed, reason); e != nil {
+					return e
 				}
-				return err
+				c.remove(i)
+				continue
 			}
 			c.delays.hold(p)
 			p.memory = c.profile.Telemetry.Memory
@@ -344,6 +383,74 @@ func (c *Coordinator) scheduleLocked() error {
 		c.remove(i)
 	}
 	return nil
+}
+
+func (c *Coordinator) retryRAM() {
+	select {
+	case c.ramRetry <- struct{}{}:
+	default:
+	}
+}
+
+// Lock order: coordinator, optional lease pin, node admission, SQLite.
+// The ordinary path keeps its existing pin and reserve protocol.
+func (c *Coordinator) claim(p *pending, req *job.SubmitRequest, limit int, cancel context.CancelCauseFunc) (memorybudget.Decision, error) {
+	d := memorybudget.Decision{State: "start"}
+	var err error
+	var targets []leases.Target
+	if c.ramRetry != nil {
+		if p.ramBy.IsZero() {
+			p.ramBy = time.Now().Add(time.Duration(memorybudget.TimeoutMS) * time.Millisecond)
+		}
+		if req.LeaseID == "" {
+			d, err = c.db.AdmitCommand(p.id, req.Workload, limit, nil, p.ramBy)
+		} else {
+			deferred := errors.New("RAM admission deferred")
+			targets, p.unpin, err = c.Leases.PinIf(req.LeaseID, p.id, cancel, func(pin leases.Record, expires time.Time) error {
+				var e error
+				by := p.ramBy
+				if !expires.IsZero() && expires.Before(by) {
+					by = expires
+				}
+				d, e = c.db.AdmitCommand(p.id, req.Workload, limit, &pin, by)
+				if d.State == "unavailable" && by == expires {
+					return job.ErrLease
+				}
+				if e == nil && d.State != "start" {
+					return deferred
+				}
+				return e
+			})
+			if err == deferred {
+				return d, nil
+			}
+		}
+		if err != nil {
+			c.retryRAM()
+		}
+	} else {
+		if req.LeaseID != "" {
+			targets, p.unpin, err = c.Leases.Pin(req.LeaseID, p.id, cancel)
+		}
+		if err == nil {
+			err = c.db.Reserve(p.id, limit)
+			if err != nil && p.unpin != nil {
+				p.unpin()
+				p.unpin = nil
+			}
+		}
+	}
+	if err == nil && d.State == "start" && req.LeaseID != "" {
+		req.LeaseID = ""
+		data, _ := json.Marshal(targets)
+		if req.Env == nil {
+			req.Env = map[string]string{}
+		} else {
+			req.Env = maps.Clone(req.Env)
+		}
+		req.Env["BROKER_TARGETS"] = string(data)
+	}
+	return d, err
 }
 
 func (c *Coordinator) remove(i int) {
