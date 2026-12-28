@@ -23,6 +23,7 @@ verify: build test
 	go mod verify
 	python3 examples/codex-hooks/test_guard.py
 	python3 scripts/test_android_images.py
+	python3 -B scripts/test_gradle_memory.py
 	python3 scripts/demo.py --check
 
 .PHONY: install uninstall enable disable
