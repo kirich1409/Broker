@@ -18,7 +18,7 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "serve", "mcp", "_exec", "submit", "run", "release":
+		case "serve", "mcp", "_exec", "submit", "run", "release", "vm":
 			main()
 			return
 		}
