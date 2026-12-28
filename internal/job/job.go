@@ -86,6 +86,7 @@ type Artifact struct {
 }
 
 type Job struct {
+	Queue          *QueueInfo    `json:"queue,omitempty"`
 	Shadow         *MemoryShadow `json:"memory-shadow,omitempty"`
 	Sequence       int64         `json:"sequence"`
 	Workload       string        `json:"workload"`

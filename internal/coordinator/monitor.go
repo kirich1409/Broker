@@ -78,6 +78,9 @@ func (c *Coordinator) Overview(ctx context.Context) (Overview, error) {
 	c.mu.Unlock()
 	if err == nil {
 		v.Active, err = c.db.OpenJobs(ctx)
+		if err == nil {
+			c.explainQueue(v.Active.Jobs, false)
+		}
 	}
 	if err == nil {
 		v.ArtifactBytes, err = c.db.ArtifactBytes()
@@ -92,7 +95,11 @@ func (c *Coordinator) Overview(ctx context.Context) (Overview, error) {
 }
 
 func (c *Coordinator) Jobs(ctx context.Context, f store.Filter) (store.Page, error) {
-	return c.db.Jobs(ctx, f)
+	page, err := c.db.Jobs(ctx, f)
+	if err == nil {
+		c.explainQueue(page.Jobs, false)
+	}
+	return page, err
 }
 func (c *Coordinator) Metrics(ctx context.Context, f store.Filter) (store.Metrics, error) {
 	return c.db.Metrics(ctx, f)

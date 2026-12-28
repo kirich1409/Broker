@@ -226,10 +226,12 @@ function jobTable(jobs,compact=false) {
       const wait=j['wait-ms']??(Date.now()-j['accepted-at-ms'])
       const duration=j['duration-ms']??(j['started-at-ms']&&!j['finished-at-ms']?Date.now()-j['started-at-ms']:null)
       const since=compact&&!j['finished-at-ms']?(j['started-at-ms']||j['accepted-at-ms']):0
-      const details=j['cleanup-pending']?'Ресурс заблокирован':reason(j.reason)
+      const details=j.queue?.reasons?.length?j.queue.reasons.map(reason):
+        [j['cleanup-pending']?'Ресурс заблокирован':reason(j.reason)].filter(Boolean)
       return `<tr data-id="${esc(j['job-id'])}"><td><button class="name plain" data-job="${esc(j['job-id'])}">${esc(j['task-id']||j.tool)}</button>
         <small class="mono">${esc(j['job-id'].slice(0,12))}</small></td>
-        <td>${badge(j.state)}${details?`<small>${esc(details)}</small>`:''}</td>
+        <td>${badge(j.state)}${j.queue?` <span class="place">№ ${j.queue.position}</span>`:''}
+          ${details.map(text=>`<small>${esc(text)}</small>`).join('')}</td>
         <td class="optional" data-label="Класс и пул"><span class="tag">${esc(j.workload)}</span>${compact?'':`<small>${esc(j.pool)}</small>`}</td>
         ${compact?'':`<td data-label="Принята">${stamp(j['accepted-at-ms'])}</td><td data-label="Ожидание">${elapsed(wait)}</td>`}
         <td data-label="Выполнение" data-since="${since}">${elapsed(compact&&j.state==='queued'?wait:duration)}</td>
@@ -562,21 +564,54 @@ function memoryDetail(j){
     </section>`
 }
 
+function queueDetail(j) {
+  const q=j.queue
+  if(!q)return ''
+  const e=q.estimate, holders=q.holders||[]
+  const gaps={
+    earlier_jobs:'Впереди есть заявки на те же ресурсы.',
+    cleanup_pending:'Время освобождения после очистки неизвестно.',
+    history_short:'Пока нет трёх похожих запусков, длившихся дольше текущего.',
+    no_blocker:'Сейчас нет видимого удержания.'
+  }
+  const estimate=e?.['remaining-ms']!=null?
+    `Ещё около ${elapsed(e['remaining-ms'])} по данным похожих запусков (не менее ${e.samples})`:
+    `Недостаточно данных. ${gaps[e?.reason]||''}`
+  const fields=[
+    ['Общая очередь',`№ ${q.position} · прошло ${elapsed(q['elapsed-ms'])}`],
+    [`Пул ${j.pool}`,`№ ${q['pool-position']} · занято ${q.used} из ${q.capacity}`],
+    ['Причины',q.reasons.map(x=>esc(reason(x))).join('<br>')]
+  ]
+  if(q['workspace-id'])fields.push(['ID рабочего дерева',`<code>${esc(q['workspace-id'])}</code>`])
+  return `<section class="stack" id="queue-detail">
+    <div class="between"><h3>Ожидание запуска</h3><button data-job="${esc(j['job-id'])}">Обновить</button></div>
+    ${list(fields)}
+    <div class="ram-note"><b>Оценка ожидания</b><p>${esc(estimate)}</p>
+      <p>Порядок старта зависит от освобождения ресурсов.</p></div>
+    <details ${holders.length<=3?'open':''}><summary>Удерживают ресурсы · ${holders.length}</summary>
+      ${holders.map(h=>`<div class="holder">
+        <b>${esc(h['task-id']||'Задача без task-id')}</b>
+        <button class="plain" data-job="${esc(h['job-id'])}">${esc(h['job-id'])}</button>
+        <span>Пул ${esc(h.pool)}${h['workspace-conflict']?' · То же рабочее дерево':''}${h['cleanup-pending']?' · Очистка':''}</span>
+      </div>`).join('')}
+    </details></section>`
+}
+
 async function detail(id,version) {
   const j=await api('jobs/'+encodeURIComponent(id))
   if(version!==detailVersion)return
   const fields=[
     ['Идентификатор',`<code>${esc(id)}</code>`],['Общая задача',esc(j['task-id']||'—')],
-    ['Статус',badge(j.state)],['Причина',esc(reason(j.reason)||'—')],['Команда',esc(j.tool)],
+    ['Статус',badge(j.state)],...(j.queue?[]:[['Причина',esc(reason(j.reason)||'—')]]),['Команда',esc(j.tool)],
     ['Класс и пул',esc(j.workload+' · '+j.pool)],['Принята',stamp(j['accepted-at-ms'])],
     ['Начало',stamp(j['started-at-ms'])],['Завершение',stamp(j['finished-at-ms'])],
-    ['Ожидание',elapsed(j['wait-ms']??Date.now()-j['accepted-at-ms'])],
+    ...(j.queue?[]:[['Ожидание',elapsed(j['wait-ms']??Date.now()-j['accepted-at-ms'])]]),
     ['Выполнение',elapsed(j['duration-ms'])],['Пик RSS процесса',size(j['peak-rss-bytes'])],
     ['Тип запуска',j.temperature==='hot'?'Тёплый':j.temperature==='cold'?'Холодный':'Неизвестен'],
     ['Код завершения',j['exit-code']??'—'],['Сигнал',j.signal??'—'],
     ['Очистка ожидается',j['cleanup-pending']?'Да':'Нет']
   ]
-  showDialog('Сведения о задаче',`<div class="stack">${memoryDetail(j)}${list(fields)}
+  showDialog('Сведения о задаче',`<div class="stack">${queueDetail(j)}${memoryDetail(j)}${list(fields)}
     <div class="between"><button id="copy">${icon('copy')} Скопировать ID</button>
     <button class="primary" data-close>Закрыть</button></div></div>`)
   copyID(id)

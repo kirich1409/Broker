@@ -30,7 +30,7 @@ B=$(./broker submit build --state-dir "$STATE" --root "$PWD" -- /bin/echo ready)
 ./broker logs "$B" --state-dir "$STATE" --stream stdout
 ```
 
-The second build waits until the first releases the directory. Look for `succeeded` and the output `ready`. If a wait times out, repeat it with the same ID. Stop the temporary coordinator with Ctrl+C after both commands finish.
+The second build waits until the first releases the directory. While it is queued, `status` and `wait` show [queue positions, blocking jobs and a wait estimate](API.md#ожидание-команды). The holder with `workspace-conflict=true` has the first job’s ID. An estimate may be unavailable, especially after a restart. Positions do not guarantee start order. Look for `succeeded` and the output `ready`. If a wait times out, repeat it with the same ID. Stop the temporary coordinator with Ctrl+C after both commands finish.
 
 ## Use it with your agents
 

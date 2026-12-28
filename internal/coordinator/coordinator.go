@@ -58,6 +58,7 @@ type Coordinator struct {
 	mu      sync.Mutex
 	profile config.Profile
 	queue   []*pending
+	delays  waitHistory
 	active  map[string]context.CancelFunc
 	changed chan struct{}
 	stopped chan struct{}
@@ -75,6 +76,7 @@ func Open(dir string) (*Coordinator, error) {
 		return nil, err
 	}
 	c := &Coordinator{forecastBudget: 25 * time.Millisecond, dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
+	c.delays.init()
 	if err = c.recover(); err == nil {
 		c.vault, err = artifacts.Open(dir, db, cfg.Artifacts.QuotaBytes)
 	}
@@ -105,6 +107,7 @@ func (c *Coordinator) recover() error {
 			return err
 		}
 		if err = executor.Recover(t.Process); err != nil {
+			c.delays.holders[t.ID] = &reservation{task: t.TaskID, pool: t.Pool, root: t.Root, cleanup: true}
 			c.awaitCleanup(t.ID, t.Process.PGID, nil, err)
 			continue
 		}
@@ -330,6 +333,7 @@ func (c *Coordinator) scheduleLocked() error {
 				}
 				return err
 			}
+			c.delays.hold(p)
 			p.memory = c.profile.Telemetry.Memory
 			c.forecast(p, "", usage)
 			usage.Hold(p.claim)
@@ -422,6 +426,7 @@ func (c *Coordinator) run(ctx context.Context, p *pending, req job.SubmitRequest
 	}) {
 		return
 	}
+	c.delays.holders[p.id].cleanup = true
 	if result.CleanupErr != nil {
 		c.awaitCleanup(p.id, group, p.unpin, result.CleanupErr)
 		return
@@ -429,6 +434,7 @@ func (c *Coordinator) run(ctx context.Context, p *pending, req job.SubmitRequest
 	if !c.persistLocked(p.id, "release", func(bool) error { return c.db.Release(p.id) }) {
 		return
 	}
+	c.delays.release(p.id, result.State == job.Succeeded)
 	if p.unpin != nil {
 		p.unpin()
 	}
@@ -465,6 +471,9 @@ func (c *Coordinator) persistLocked(id, operation string, write func(bool) error
 }
 
 func (c *Coordinator) Cancel(id string) (job.Job, error) {
+	if id == "" {
+		return job.Job{}, job.ErrInvalid
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if cancel, ok := c.active[id]; ok {
@@ -483,20 +492,30 @@ func (c *Coordinator) Cancel(id string) (job.Job, error) {
 			}
 		}
 	}
-	return c.Status(id)
+	return c.db.Status(id)
 }
 
 func (c *Coordinator) Status(id string) (job.Job, error) {
 	if id == "" {
 		return job.Job{}, job.ErrInvalid
 	}
-	return c.db.Status(id)
+	j, err := c.db.Status(id)
+	if err != nil || j.State != job.Queued {
+		return j, err
+	}
+	page := []job.Job{j}
+	c.explainQueue(page, true)
+	if page[0].Queue == nil {
+		// The job left the queue between the SQL read and the snapshot.
+		return c.db.Status(id)
+	}
+	return page[0], nil
 }
 
 // Wait never owns the job. A bounded wait ends on a terminal result or
 // returns the current snapshot when the caller's deadline expires.
 func (c *Coordinator) Wait(ctx context.Context, id string, d time.Duration) (job.Job, error) {
-	if d <= 0 || d > 8*time.Second {
+	if id == "" || d <= 0 || d > 8*time.Second {
 		return job.Job{}, job.ErrInvalid
 	}
 	select {
@@ -511,7 +530,7 @@ func (c *Coordinator) Wait(ctx context.Context, id string, d time.Duration) (job
 		c.mu.Lock()
 		changed := c.changed
 		c.mu.Unlock()
-		j, err := c.Status(id)
+		j, err := c.db.Status(id)
 		if err != nil || j.Finished != nil {
 			return j, err
 		}
@@ -528,7 +547,10 @@ func (c *Coordinator) Wait(ctx context.Context, id string, d time.Duration) (job
 }
 
 func (c *Coordinator) Logs(id, stream string, offset int64, limit int) (job.LogChunk, error) {
-	j, err := c.Status(id)
+	if id == "" {
+		return job.LogChunk{}, job.ErrInvalid
+	}
+	j, err := c.db.Status(id)
 	if err != nil {
 		return job.LogChunk{}, err
 	}
@@ -594,6 +616,7 @@ func (c *Coordinator) retryCleanup() {
 		if err := c.db.Release(id); err != nil {
 			continue
 		}
+		c.delays.release(id, false)
 		if info.unpin != nil {
 			info.unpin()
 		}

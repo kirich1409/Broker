@@ -137,6 +137,11 @@ func TestOneSlotMCPQueue(t *testing.T) {
 		t.Fatal(retry)
 	}
 	observer := mcpClient(t, dir)
+	var before job.Job
+	callTool(t, observer, "status", api.StatusParams{ID: last.ID}, &before)
+	if before.Queue == nil || before.Queue.Position != 3 || len(before.Queue.Holders) != 1 || before.Queue.Holders[0].ID != first.ID {
+		t.Fatal(before.Queue)
+	}
 	var cancelled job.Job
 	callTool(t, observer, "cancel", api.StatusParams{ID: middle.ID}, &cancelled)
 	if cancelled.State != job.Cancelled || cancelled.Started != nil {
@@ -144,7 +149,7 @@ func TestOneSlotMCPQueue(t *testing.T) {
 	}
 	var queued job.Job
 	callTool(t, observer, "wait", api.WaitParams{ID: last.ID, TimeoutMS: 50}, &queued)
-	if queued.State != job.Queued {
+	if queued.State != job.Queued || queued.Queue == nil || queued.Queue.Position != 2 || queued.Queue.PoolPosition != 2 {
 		t.Fatal(queued)
 	}
 	if err := os.WriteFile(dir+"/ready", nil, 0600); err != nil {

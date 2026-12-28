@@ -56,7 +56,11 @@ func TestRecoverFinalWrite(t *testing.T) {
 			if replay := submit(t, c, r); !replay.Replayed || replay.ID != id {
 				t.Fatal(replay)
 			}
-			waitFor(t, c, second.ID, func(j job.Job) bool { return j.State == job.Queued })
+			waiting := waitFor(t, c, second.ID, func(j job.Job) bool { return j.State == job.Queued })
+			if q := waiting.Queue; q == nil || len(q.Holders) != 1 || q.Holders[0].ID != id ||
+				tc.name == "release" && (!q.Holders[0].CleanupPending || q.Estimate.Reason != "cleanup_pending") {
+				t.Fatal(q)
+			}
 			if tc.lost {
 				if err := os.RemoveAll(path); err != nil {
 					t.Fatal(err)
