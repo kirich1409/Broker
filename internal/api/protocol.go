@@ -12,6 +12,7 @@ import (
 	"resourcebroker/internal/config"
 	"resourcebroker/internal/executor"
 	"resourcebroker/internal/job"
+	"resourcebroker/internal/leases"
 )
 
 const maxRequest = 256 << 10
@@ -140,11 +141,20 @@ type ServiceStatus struct {
 	Leases  int    `json:"leases"`
 }
 
+type DoctorResult struct {
+	PID       int                   `json:"pid"`
+	Version   string                `json:"version"`
+	Commit    string                `json:"commit"`
+	Schema    int                   `json:"schema"`
+	Current   bool                  `json:"current"`
+	Providers leases.ProviderHealth `json:"providers"`
+}
+
 func hello(ready bool) map[string]any {
 	return map[string]any{
 		"version":           1,
 		"ready":             ready,
-		"methods":           []string{"v1.hello", "v1.submit", "v1.status", "v1.wait", "v1.cancel", "v1.logs", "v1.artifact", "v1.capabilities", "v1.vm", "v1.register-existing", "v1.acquire", "v1.confirm", "v1.access", "v1.renew", "v1.release", "v1.overview", "v1.jobs", "v1.metrics", "v1.leases", "v1.lease-events", "v1.watch", "v1.settings", "v1.apply", "v1.service-status", "v1.shutdown"},
+		"methods":           []string{"v1.hello", "v1.submit", "v1.status", "v1.wait", "v1.cancel", "v1.logs", "v1.artifact", "v1.capabilities", "v1.vm", "v1.register-existing", "v1.acquire", "v1.confirm", "v1.access", "v1.renew", "v1.release", "v1.overview", "v1.jobs", "v1.metrics", "v1.leases", "v1.lease-events", "v1.watch", "v1.settings", "v1.apply", "v1.service-status", "v1.shutdown", "v1.doctor"},
 		"max-request-bytes": maxRequest,
 		"max-log-bytes":     executor.MaxLogChunk,
 	}

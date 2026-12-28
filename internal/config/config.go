@@ -19,6 +19,7 @@ const ConfirmTimeout = 30 * time.Minute
 const MaxPrepare = ConfirmTimeout - time.Minute
 
 const DefaultPool = "compute"
+const MaxProviders = 32
 const filename = "broker.toml"
 
 type Admission struct {
@@ -174,7 +175,7 @@ func (c Profile) Validate() error {
 			return fmt.Errorf("workloads.%s.pool: invalid class or unknown pool", k)
 		}
 	}
-	if len(c.Providers) > 32 {
+	if len(c.Providers) > MaxProviders {
 		return errors.New("too many providers")
 	}
 	for k, p := range c.Providers {

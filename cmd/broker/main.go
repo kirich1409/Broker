@@ -90,6 +90,11 @@ func cli(args []string) (int, error) {
 	var wait, idle time.Duration
 	stream := "stdout"
 	switch name {
+	case "doctor":
+		// flag normally echoes malformed options and defaults (including
+		// the profile path). Keep even invocation failures shareable.
+		fs.SetOutput(io.Discard)
+		fs.BoolVar(&asJSON, "json", false, "structured diagnostic report")
 	case "init":
 		initProfile.Template = "minimal"
 		if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -200,6 +205,13 @@ Use the installed CLI to keep provider paths stable.`)
 		return 0, fmt.Errorf("unknown command %q", name)
 	}
 	if err = fs.Parse(args); err != nil {
+		if name == "doctor" {
+			if errors.Is(err, flag.ErrHelp) {
+				fmt.Println(doctorUsage)
+				return 0, nil
+			}
+			return 0, errors.New(doctorUsage)
+		}
 		if errors.Is(err, flag.ErrHelp) {
 			return 0, nil
 		}
@@ -208,7 +220,7 @@ Use the installed CLI to keep provider paths stable.`)
 	if name != "run" && name != "submit" && fs.NArg() != 0 {
 		return 0, errors.New("unexpected arguments")
 	}
-	if name == "init" {
+	if name == "init" || name == "doctor" {
 		fs.Visit(func(f *flag.Flag) {
 			if f.Value.String() == "" {
 				err = fmt.Errorf("empty --%s", f.Name)
@@ -221,6 +233,14 @@ Use the installed CLI to keep provider paths stable.`)
 	path, err := filepath.Abs(*dir)
 	if err != nil {
 		return 0, err
+	}
+	if name == "doctor" {
+		report := service.Doctor(home, path)
+		if asJSON {
+			return report.ExitCode(), json.NewEncoder(os.Stdout).Encode(report)
+		}
+		_, err = fmt.Print(report.String())
+		return report.ExitCode(), err
 	}
 	if name == "init" {
 		return 0, service.Init(home, path, initProfile, os.Stdout, os.Stderr)
@@ -503,9 +523,12 @@ func readToken(path string) (string, error) {
 	return s, nil
 }
 
+const doctorUsage = "broker doctor [--state-dir DIR] [--json]"
+
 const usage = `Resource Broker • local macOS coordinator
 
   broker version [--json]        broker --version
+  broker doctor [--state-dir DIR] [--json]
   broker init [minimal|gradle-android|xcode|node-playwright] [--apply [--replace SHA256]]
   broker service start|status|stop|enable|disable [--state-dir DIR]
   broker serve [--state-dir DIR]

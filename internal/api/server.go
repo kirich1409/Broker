@@ -225,6 +225,13 @@ func dispatch(ctx context.Context, c *coordinator.Coordinator, r Request) (any, 
 		}
 		return ServiceStatus{PID: os.Getpid(), Version: version.Name, Commit: version.Commit,
 			Schema: store.SchemaVersion, Jobs: jobs, Leases: pending}, nil
+	case "v1.doctor":
+		if !decode(r.Params, &struct{}{}) {
+			return nil, failure(job.ErrInvalid)
+		}
+		current, health := c.Diagnose()
+		return DoctorResult{PID: os.Getpid(), Version: version.Name, Commit: version.Commit,
+			Schema: store.SchemaVersion, Current: current, Providers: health}, nil
 	case "v1.overview", "v1.settings":
 		if !decode(r.Params, &struct{}{}) {
 			return nil, failure(job.ErrInvalid)

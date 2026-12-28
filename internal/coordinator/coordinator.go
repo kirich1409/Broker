@@ -202,6 +202,17 @@ func (c *Coordinator) Stop() {
 	c.stopLocked()
 }
 
+// Diagnose compares the loaded profile without reloading it or querying drivers.
+func (c *Coordinator) Diagnose() (bool, leases.ProviderHealth) {
+	_, version, err := config.Snapshot(c.dir)
+	if version == "" {
+		version = "default"
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return err == nil && c.profile.Version == version, c.Leases.Health()
+}
+
 // Service checks both admission paths in their normal lock order. Holders
 // include jobs persisting their result or waiting for process group cleanup.
 func (c *Coordinator) Service(shutdown bool) (int, int, error) {

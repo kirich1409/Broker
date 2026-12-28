@@ -62,6 +62,8 @@ Use the stable absolute path to the executable. For a source installation set `r
 
 ## Maintenance
 
+Run `broker doctor` or `broker doctor --state-dir "$STATE" --json` with the same executable and profile as your clients. This passive check works even when the server is stopped. It does not launch providers or agents, refresh devices or edit files. Exit 1 indicates a core problem such as a missing socket. Optional integrations can produce warnings with exit 0. See the [diagnostic codes](API.md#диагностика).
+
 If a client cannot connect, check that it uses the same profile and account as the coordinator. For LaunchAgent errors, inspect `~/.resource-broker/launchd.stderr.log` locally. Keep logs, credentials, paths and device details out of public reports.
 
 Pause clients, finish work and disable the agent or stop the manual process. Check that `running`, `enabled` and `loaded` are false and both `jobs` and `leases` are zero. Keep a private copy of the entire stopped profile including its database. Use `umask 077`, then `backup=$(mktemp -d "$HOME/.rb-backup.XXXXXXXX") && cp -pR "$HOME/.resource-broker" "$backup/profile"`.

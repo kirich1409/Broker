@@ -92,6 +92,19 @@ func Snapshot(dir string) ([]byte, string, error) {
 	return data, fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
+// Inspect uses the same bounded, no-follow snapshot as init, including when
+// there is no profile yet. Its parse errors must not be printed by doctor.
+func Inspect(dir string) (Profile, error) {
+	data, version, err := Snapshot(dir)
+	if err != nil {
+		return Profile{}, err
+	}
+	if version == "" {
+		version = "default"
+	}
+	return parse(data, version)
+}
+
 // PublishInitial runs under service.lock and broker.lock. Creation never
 // clobbers a newly appeared file. Keep the backup private and byte-exact.
 func PublishInitial(dir string, data []byte, version string) (string, error) {
