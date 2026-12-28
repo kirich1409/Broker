@@ -331,6 +331,9 @@ func (m *Manager) Acquire(r Request) (Status, error) {
 	m.discover()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.ctx.Err() != nil {
+		return Status{}, job.ErrBusy
+	}
 	old, err := m.repo.LeaseByRequest(r.RequestID)
 	if err == nil {
 		if !bytes.Equal(digest, old.Digest) {
@@ -646,6 +649,17 @@ func (m *Manager) unpin(q *live, id string) {
 }
 
 func (m *Manager) Stop() { m.stop() }
+
+// Pending includes queued requests and quarantined generations. Close admission
+// while still holding the same lock as Acquire, only if nothing is outstanding.
+func (m *Manager) Pending(stopIfEmpty bool) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if stopIfEmpty && len(m.leases) == 0 {
+		m.stop()
+	}
+	return len(m.leases)
+}
 
 func (m *Manager) Configure(cfg config.Profile) {
 	m.mu.Lock()

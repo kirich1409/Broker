@@ -46,10 +46,20 @@ args = ["mcp", "--observe-only"]
 
 Restart the client and ask it to call `capabilities`. Remove `--observe-only` only for trusted clients that need to run commands and write files with your permissions. Ask agents to submit builds through the broker. Direct shell commands bypass the queue. See the [client examples](../README.md#подключить-агента).
 
+## Manage the installed CLI
+
+Use the stable absolute path to the executable. For a source installation set `rb="$HOME/.local/bin/broker"`. For Homebrew after publication use `rb="$(brew --prefix)/opt/resource-broker/bin/broker"`. Service commands need no source tree, Go, Python or root privileges.
+
+- Use `"$rb" service start` to run in the background, `"$rb" service status` to inspect JSON and `"$rb" service stop` to stop without changing login settings. A foreground `serve` uses the same profile.
+- Stop the manual process before `"$rb" service enable`. This starts a per-user LaunchAgent now and on login. A quick restart may take about ten seconds. After logging in again check that `running`, `enabled` and `loaded` are true and run `"$rb" capabilities`.
+- Use `"$rb" service disable` to stop the agent and remove its login entry. A busy broker refuses shutdown while jobs or lease requests are queued, running or awaiting cleanup.
+
 ## Maintenance
 
 If a client cannot connect, check that it uses the same profile and account as the coordinator. For LaunchAgent errors, inspect `~/.resource-broker/launchd.stderr.log` locally. Keep logs, credentials, paths and device details out of public reports.
 
-Wait for jobs and leases to finish before running `make disable`. Back up the stopped profile at `~/.resource-broker`. To upgrade, use the new source version and run `make install && make enable`. To uninstall, remove the broker entries from your clients and hooks, then run `make uninstall`. The profile and history remain on disk.
+Pause clients, finish work and disable the agent or stop the manual process. Check that `running`, `enabled` and `loaded` are false and both `jobs` and `leases` are zero. Keep a private copy of the entire stopped profile including its database. Use `umask 077`, then `backup=$(mktemp -d "$HOME/.rb-backup.XXXXXXXX") && cp -pR "$HOME/.resource-broker" "$backup/profile"`.
+
+For source upgrades use the new source version and run `make install && make enable`. For [archives and Homebrew](SERVICE.md#обновление-и-откат), keep the previous verified package and use a stable path to change versions. Check `version --json` and `service status` before restarting. A direct rollback requires a compatible database schema. Never open a newer database with an older writer. Restoring a pre-migration backup loses subsequent changes. To uninstall a source installation, remove the broker entries from your clients and hooks, then run `make uninstall` while stopped and disabled. The profile and history remain on disk.
 
 For [VM leases with UTM](VM.md), configure the provider and run `broker vm list`. Each VM requires explicit permission.

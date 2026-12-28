@@ -27,7 +27,7 @@ Homebrew сверяет SHA-256 загружаемого архива при у�
 | `libexec/examples/codex-hooks/` | Скрипт `gradle_guard.py` и пример `hooks.json` |
 | `libexec/` | Также `LICENSE`, `THIRD_PARTY_NOTICES`, `SHA256SUMS`, `smoke.sh` |
 
-Перед обновлением или удалением дождитесь завершения задач и аренд, остановите запущенный вручную `serve`. Проверьте, какой бинарник используют агенты, особенно если ранее выполняли `make install`. Для обновления выполните `brew upgrade "$formula"`, сверьте `"$rb/bin/broker" --version` и запустите службу заново.
+Для [автозапуска](SERVICE.md) используйте `"$rb/bin/broker" service enable`. Перед обновлением или удалением дождитесь завершения задач и аренд, выполните `"$rb/bin/broker" service disable` для LaunchAgent или `"$rb/bin/broker" service stop` для ручного запуска. Проверьте статус, сохраните копию остановленного профиля и прежний проверенный комплект для отката. Проверьте, какой бинарник используют агенты, особенно если ранее выполняли `make install`. Для обновления выполните `brew upgrade "$formula"`, сверьте `"$rb/bin/broker" --version` и совместимость схемы, затем запустите службу заново.
 
 Для удаления используйте `brew uninstall "$formula"`. Профиль `~/.resource-broker` сохраняется. При отключённой очистке (`HOMEBREW_NO_INSTALL_CLEANUP=1`) в Cellar могут остаться предыдущие версии даже после удаления ссылки на `broker`. Проверьте `brew list --versions "$formula"`. Если хотите удалить **все оставшиеся версии этой формулы**, выполните `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --force "$formula"` ([справка Homebrew](https://docs.brew.sh/Manpage)). Если больше не нужен tap, выполните `brew untrust --formula "$formula"` и `brew untap kirich1409/broker`.
 
