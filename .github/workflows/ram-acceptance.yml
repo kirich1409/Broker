@@ -3,7 +3,7 @@ name: RAM budget acceptance
 on:
   pull_request:
     branches: [main]
-    types: [opened]
+    types: [synchronize]
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           umask 077
           python3 -B - <<'PY'
-          import hashlib, json, os, subprocess, sys
+          import hashlib, json, os, subprocess, sys, time
           from pathlib import Path
           tmp = Path(os.environ["RUNNER_TEMP"])
           reports = []
@@ -55,7 +55,15 @@ jobs:
                   assert value in set(["protocol","train","model","warm","test","base","host","control","limit","A","B","skipped","succeeded","queued","starting","running","failed","rejected","timed_out","cancelled","interrupted","partial","sampled","unavailable","insufficient","unknown","unmeasured","ram_low_headroom","ram_usage_unknown","ram_forecast_unknown","ram_host_unknown","ram_too_large","ram_pressure","ram_timeout","ram_lifetime_conflict","unsafe_or_unknown_host","previous_failure","worker","wait","submit","process_cleanup_pending","broker_shutdown","timeout",""])
               else:
                   assert value is None or type(value) in (bool, int, float)
+          incomplete = []
           for number in range(1, 5):
+              for i in range(4):
+                  if i:
+                      time.sleep(5)
+                  level = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
+                                         timeout=3, capture_output=True, check=True).stdout.strip()
+                  if level != b"1":
+                      raise SystemExit("normal memory pressure required before each series")
               path = tmp / f"result{number}.jsonl"
               result = subprocess.run([tmp/"ramlab", "-acceptance", "-series", str(number), "-report", path],
                                       timeout=600, capture_output=True)
@@ -67,8 +75,20 @@ jobs:
               for idx, raw in enumerate(rows):
                   print("RAM68", number, idx, raw.decode("ascii"))
               print("RAM68SUM", number, len(rows), hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
-              if result.returncode or len(rows) != 54:
+              if len(rows) != 54:
                   raise SystemExit("incomplete trial")
               reports.append(path)
+              if result.returncode:
+                  records = list(map(json.loads, rows))
+                  errors = {r["error"] for r in records if r.get("error")}
+                  if ("unsafe_or_unknown_host" not in errors or
+                      errors - {"unsafe_or_unknown_host", "previous_failure"} or
+                      any(s["p"] not in (1, None) for r in records for s in r.get("trace") or []) or
+                      any(t["pressure_max"] not in (1, None) or t["state"] not in ("skipped", "succeeded", "cancelled")
+                          for r in records for t in r.get("tasks", []))):
+                      raise SystemExit("stopping after unsafe condition or worker error")
+                  incomplete.append(number)
           subprocess.run([sys.executable, "-B", "scripts/ram_acceptance.py", *reports], check=True)
+          if incomplete:
+              raise SystemExit(f"incomplete series: {incomplete}")
           PY
