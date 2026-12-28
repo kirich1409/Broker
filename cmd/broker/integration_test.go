@@ -18,7 +18,7 @@ import (
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "serve", "mcp", "_exec", "submit", "run", "release":
+		case "version", "--version", "serve", "mcp", "_exec", "submit", "run", "release":
 			main()
 			return
 		}
@@ -202,4 +202,25 @@ func TestConcurrentStartup(t *testing.T) {
 		return
 	}
 	t.Fatal("no surviving coordinator")
+}
+
+func TestLocalVersion(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"version"}, "broker dev (unknown)\n"},
+		{[]string{"--version"}, "broker dev (unknown)\n"},
+		{[]string{"version", "--json"}, `{"version":"dev","commit":"unknown"}` + "\n"},
+	} {
+		cmd := exec.Command(os.Args[0], tc.args...)
+		cmd.Env = []string{}
+		out, err := cmd.Output()
+		if err != nil || string(out) != tc.want {
+			t.Fatal(tc.args, string(out), err)
+		}
+	}
+	if _, err := cli([]string{"version", "bad"}); err == nil {
+		t.Fatal("unexpected argument accepted")
+	}
 }

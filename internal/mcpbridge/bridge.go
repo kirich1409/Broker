@@ -14,6 +14,7 @@ import (
 	"resourcebroker/internal/api"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
+	"resourcebroker/internal/version"
 )
 
 type bridge struct {
@@ -62,7 +63,7 @@ func toolError(err error) *mcp.CallToolResult {
 }
 
 func Server(dir string, observeOnly bool) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "resource-broker", Version: "0.1.1"},
+	server := mcp.NewServer(&mcp.Implementation{Name: "resource-broker", Version: version.Name},
 		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	b := &bridge{dir, server, make(chan struct{}, 6)}
 	add[struct{}](b, "capabilities", "List configured workloads and resource availability. A cold Android Emulator slot can start a fresh headless AVD on confirm. Choose one variant. Local images carry local. For a specific hardware profile pick one model tag from choices keyed by a tag in that variant (e.g. choices.mobile). An on-demand variant may install a private SDK image only after confirm. A snapshot never reserves resources.")
