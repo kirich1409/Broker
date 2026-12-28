@@ -132,6 +132,19 @@ class SourceTest(unittest.TestCase):
         self.git("commit", "-qm", "test", "--allow-empty")
         return self.git("rev-parse", "HEAD")
 
+    def test_setup_sources(self):
+        sources = ("skills/resource-broker/embed.go", "examples/codex-hooks/embed.go")
+        for name in sources:
+            path = self.root/name
+            path.parent.mkdir(parents=True)
+            path.write_bytes((r.ROOT/name).read_bytes())
+        self.git("add", *sources)
+        dest = self.root/"out"
+        r.snapshot(self.root, dest, self.commit())
+        for name in sources:
+            self.assertEqual((dest/name).read_bytes(), (r.ROOT/name).read_bytes())
+            self.assertNotIn(name, r.FILES)
+
     def test_tag_identity(self):
         self.git("tag", "v1.0.0")
         self.git("tag", "-a", "v1.0.1", "-m", "annotated")

@@ -66,6 +66,9 @@ func cli(args []string) (int, error) {
 	}
 	name := args[0]
 	args = args[1:]
+	if name == "setup" {
+		return 0, service.Setup(home, args, os.Stdout)
+	}
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	dir := fs.String("state-dir", filepath.Join(home, ".resource-broker"), "private state directory")
 	var id string
@@ -529,6 +532,7 @@ const usage = `Resource Broker • local macOS coordinator
 
   broker version [--json]        broker --version
   broker doctor [--state-dir DIR] [--json]
+  broker setup list              broker setup --help
   broker init [minimal|gradle-android|xcode|node-playwright] [--apply [--replace SHA256]]
   broker service start|status|stop|enable|disable [--state-dir DIR]
   broker serve [--state-dir DIR]

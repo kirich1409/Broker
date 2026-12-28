@@ -52,16 +52,9 @@ func limitedFile(path string) ([]byte, error) {
 }
 
 func (a agent) integrations(r *Report) {
-	codex := os.Getenv("CODEX_HOME")
-	if codex == "" {
-		codex = filepath.Join(a.home, ".codex")
-	}
-	xdg := os.Getenv("XDG_CONFIG_HOME")
-	if xdg == "" {
-		xdg = filepath.Join(a.home, ".config")
-	}
+	codex := codexDir(a.home)
 	a.client(r, "codex", filepath.Join(codex, "config.toml"))
-	opencode := filepath.Join(xdg, "opencode/opencode.json")
+	opencode := filepath.Join(openCodeDir(a.home), "opencode.json")
 	_, plain := os.Lstat(opencode)
 	_, jsoncErr := os.Lstat(opencode + "c")
 	if os.Getenv("OPENCODE_CONFIG") != "" || os.Getenv("OPENCODE_CONFIG_CONTENT") != "" || os.Getenv("OPENCODE_CONFIG_DIR") != "" ||
@@ -118,18 +111,29 @@ var comments = regexp.MustCompile(jsonString + `|//[^\r\n]*|(?s:/\*.*?\*/)`)
 var trailingComma = regexp.MustCompile(jsonString + `|,\s*[}\]]`)
 
 func jsonc(b []byte) []byte {
+	// Preserve byte offsets so setup can insert into the original file.
 	b = comments.ReplaceAllFunc(b, func(m []byte) []byte {
 		if m[0] == '/' {
-			return []byte(" ")
+			return bytes.Repeat([]byte{' '}, len(m))
 		}
 		return m
 	})
-	return trailingComma.ReplaceAllFunc(b, func(m []byte) []byte {
-		if m[0] == ',' {
-			return m[1:]
+	for _, match := range trailingComma.FindAllIndex(b, -1) {
+		i := match[0]
+		if b[i] != ',' {
+			continue
 		}
-		return m
-	})
+		// A trailing comma can follow only a value. In particular {,}
+		// and [,] are invalid even with comments before the comma.
+		j := i - 1
+		for j >= 0 && bytes.IndexByte([]byte(" \t\r\n"), b[j]) >= 0 {
+			j--
+		}
+		if j >= 0 && strings.ContainsRune("\"}]0123456789el", rune(b[j])) {
+			b[i] = ' '
+		}
+	}
+	return b
 }
 
 func (a agent) client(r *Report, name, path string) {
@@ -307,7 +311,7 @@ type hookFile struct {
 	} `json:"hooks"`
 }
 
-var guardCommand = regexp.MustCompile(`^((?:/[^\s'";&|$<>]+/)?python3) +('[^']+'|"[^"$]+"|/[^\s'";&|$<>]+)( --project-only)?$`)
+var guardCommand = regexp.MustCompile(`^((?:/[^\s'";&|$<>]+/)?python3) +('(?:[^']|'\\'')+'|"[^"$]+"|/[^\s'";&|$<>]+)( --project-only)?$`)
 
 func (a agent) hook(r *Report, path string) {
 	data, err := limitedFile(path)
@@ -327,7 +331,7 @@ func (a agent) hook(r *Report, path string) {
 			if m == nil || hook.Type != "command" || (group.Matcher != "^Bash$" && group.Matcher != "Bash" && group.Matcher != "") {
 				continue
 			}
-			script := strings.Trim(m[2], "'\"")
+			script := strings.ReplaceAll(strings.Trim(m[2], "'\""), `'\''`, "'")
 			if !filepath.IsAbs(script) || filepath.Base(script) != "gradle_guard.py" || !regular(script) {
 				continue
 			}
