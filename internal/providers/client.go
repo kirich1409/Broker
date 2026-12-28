@@ -366,3 +366,32 @@ func (c *Client) Release(ctx context.Context, op Operation) (*Memory, error) {
 	}
 	return reply.Memory, nil
 }
+
+// VMRequest is optional owner administration, separate from lease discovery.
+type VMRequest struct {
+	Provider string   `json:"provider"`
+	Action   string   `json:"action"`
+	UUID     string   `json:"uuid,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	SSH      string   `json:"ssh,omitempty"`
+}
+
+type VM struct {
+	UUID    string   `json:"uuid"`
+	Name    string   `json:"name"`
+	Backend string   `json:"backend"`
+	Status  string   `json:"status"`
+	Allowed bool     `json:"allowed"`
+	Memory  int      `json:"memory-mib"`
+	Tags    []string `json:"tags"`
+}
+
+func (c *Client) VM(ctx context.Context, req VMRequest) ([]VM, error) {
+	var out []VM
+	err := c.call(ctx, "vm", req, &out)
+	if err == nil && out == nil {
+		return nil, ErrDriver
+	}
+	return out, err
+}

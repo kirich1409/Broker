@@ -60,6 +60,16 @@ class ArchiveTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             unpack(self.raw + b"hidden")
 
+    def test_provider_allowlist(self):
+        # Match the provider types distributed by scripts/install.py. Only
+        # this test discovers files; the builder always names each one.
+        shipped = sorted(path.relative_to(r.ROOT).as_posix() for path in (r.ROOT/"providers").iterdir()
+                         if path.suffix in (".py", ".cjs"))
+        self.assertIn("providers/utm.py", shipped)
+        self.assertEqual(sorted(name for name in r.ASSETS if name.startswith("providers/")), shipped)
+        with self.assertRaisesRegex(ValueError, "allowlist"):
+            r.pack({**self.files, "providers/private.py": b"private"})
+
     def test_members(self):
         for bad in ("extra", "missing", "duplicate", "link", "mode", "path"):
             buf = io.BytesIO()

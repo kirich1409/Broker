@@ -19,6 +19,7 @@ import (
 	"resourcebroker/internal/coordinator"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
+	"resourcebroker/internal/providers"
 	"resourcebroker/internal/store"
 )
 
@@ -242,6 +243,12 @@ func dispatch(ctx context.Context, c *coordinator.Coordinator, r Request) (any, 
 			return nil, failure(job.ErrInvalid)
 		}
 		result, err = c.Capabilities()
+	case "v1.vm":
+		var p providers.VMRequest
+		if !decode(r.Params, &p) {
+			return nil, failure(job.ErrInvalid)
+		}
+		result, err = c.Leases.VM(p)
 	case "v1.register-existing":
 		var p RegisterParams
 		if !decode(r.Params, &p) {

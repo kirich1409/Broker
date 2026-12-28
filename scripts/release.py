@@ -27,6 +27,7 @@ ASSETS = (
     "providers/chrome.cjs",
     "providers/local-slot.cjs",
     "providers/preview.cjs",
+    "providers/utm.py",
     "skills/resource-broker/SKILL.md",
     "examples/codex-hooks/gradle_guard.py",
     "examples/codex-hooks/hooks.json",

@@ -51,3 +51,5 @@ Restart the client and ask it to call `capabilities`. Remove `--observe-only` on
 If a client cannot connect, check that it uses the same profile and account as the coordinator. For LaunchAgent errors, inspect `~/.resource-broker/launchd.stderr.log` locally. Keep logs, credentials, paths and device details out of public reports.
 
 Wait for jobs and leases to finish before running `make disable`. Back up the stopped profile at `~/.resource-broker`. To upgrade, use the new source version and run `make install && make enable`. To uninstall, remove the broker entries from your clients and hooks, then run `make uninstall`. The profile and history remain on disk.
+
+For [VM leases with UTM](VM.md), configure the provider and run `broker vm list`. Each VM requires explicit permission.

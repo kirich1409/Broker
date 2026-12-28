@@ -10,6 +10,7 @@
     "result": {
       "oneOf": [
         {"$ref": "#/$defs/description"},
+        {"type": "array", "items": {"$ref": "#/$defs/vm"}},
         {"$ref": "#/$defs/inventory"},
         {"$ref": "#/$defs/resource"},
         {"$ref": "#/$defs/released"}
@@ -36,6 +37,19 @@
           "required": ["protocol"], "properties": {"protocol": {"const": 1}}, "additionalProperties": false
         }}},
         {"properties": {"method": {"const": "list"}, "params": {"maxProperties": 0}}},
+        {"properties": {"method": {"const": "vm"}, "params": {
+          "required": ["action", "provider"], "additionalProperties": false,
+          "properties": {
+            "action": {"enum": ["list", "allow", "deny"]},
+            "provider": {"$ref": "#/$defs/kind"},
+            "uuid": {"$ref": "#/$defs/identity"},
+            "mode": {"enum": ["persistent", "disposable"]},
+            "tags": {"$ref": "#/$defs/variant"},
+            "ssh": {"type": "string"}
+          },
+          "if": {"properties": {"action": {"const": "list"}}},
+          "then": {"not": {"required": ["uuid"]}}, "else": {"required": ["uuid"]}
+        }}},
         {"properties": {"method": {"const": "register-existing"}, "params": {
           "required": ["address"], "properties": {"address": {"type": "string", "minLength": 1, "maxLength": 512}},
           "additionalProperties": false
@@ -49,6 +63,15 @@
     }
   ],
   "$defs": {
+    "vm": {
+      "type": "object", "required": ["uuid", "allowed", "status", "tags"],
+      "properties": {
+        "uuid": {"$ref": "#/$defs/identity"}, "name": {"type": "string"},
+        "backend": {"type": "string"}, "status": {"type": "string"},
+        "allowed": {"type": "boolean"}, "memory-mib": {"type": "integer"},
+        "tags": {"type": "array", "items": {"type": "string"}}
+      }
+    },
     "variant": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "string", "minLength": 1, "maxLength": 128}},
     "identity": {"type": "string", "minLength": 1, "maxLength": 256},
     "kind": {"type": "string", "minLength": 1, "maxLength": 64},

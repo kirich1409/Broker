@@ -60,7 +60,7 @@ func TestProtocolExamples(t *testing.T) {
 			prev = nil
 		}
 	}
-	if prev != nil || len(seen) != 5 {
+	if prev != nil || len(seen) != 6 {
 		t.Fatal("incomplete protocol example")
 	}
 	for _, bad := range []string{
