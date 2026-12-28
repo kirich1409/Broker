@@ -252,6 +252,9 @@ func cli(args []string) (int, error) {
 			fmt.Print(" ", *j.Reason)
 		}
 		fmt.Println()
+		if j.Queue != nil {
+			printQueue(os.Stdout, j.Pool, j.Queue)
+		}
 		for _, a := range j.Artifacts {
 			fmt.Println(a.ID, a.Name)
 		}
@@ -289,6 +292,25 @@ func cli(args []string) (int, error) {
 	}
 	fmt.Fprintln(os.Stderr, "job-id:", receipt.ID)
 	return follow(client, receipt.ID, asJSON)
+}
+
+func printQueue(out io.Writer, pool string, q *job.QueueInfo) {
+	fmt.Fprintf(out, "queue position=%d pool=%q pool-position=%d used=%d capacity=%d elapsed-ms=%d reasons=%s\n",
+		q.Position, pool, q.PoolPosition, q.Used, q.Capacity, q.ElapsedMS, strings.Join(q.Reasons, ","))
+	if q.WorkspaceID != "" {
+		fmt.Fprintf(out, "workspace-id=%s\n", q.WorkspaceID)
+	}
+	for _, h := range q.Holders {
+		fmt.Fprintf(out, "holder job-id=%q task-id=%q pool=%q workspace-conflict=%t cleanup-pending=%t\n",
+			h.ID, h.TaskID, h.Pool, h.Workspace, h.CleanupPending)
+	}
+	if e := q.Estimate; e != nil {
+		if e.RemainingMS != nil {
+			fmt.Fprintf(out, "estimated remaining-ms=%d samples=%d\n", *e.RemainingMS, e.Samples)
+		} else {
+			fmt.Fprintf(out, "estimate insufficient reason=%s samples=%d\n", e.Reason, e.Samples)
+		}
+	}
 }
 
 func readLog(c *api.Client, id, stream string, offset *int64, w io.Writer) (bool, error) {

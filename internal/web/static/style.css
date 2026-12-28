@@ -254,6 +254,13 @@ code {color:#455468;overflow-wrap:anywhere}
 .ram-note.blocked {background:var(--warn);color:#78500d}
 #memory-detail summary {cursor:pointer;color:var(--accent);font-weight:550;font-size:13px}
 #memory-detail details dl {margin-top:12px}
+.place {color:#78500d;font-size:12px;white-space:nowrap}
+#queue-detail {gap:12px;padding-bottom:18px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#queue-detail .between {flex-wrap:wrap}
+#queue-detail summary {cursor:pointer;color:var(--accent);font-weight:550;font-size:13px}
+.holder {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding-top:12px;font-size:13px}
+.holder button {justify-self:start;max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;font-family:monospace}
+.holder span {color:var(--muted)}
 dialog {width:min(555px,92vw);max-height:90dvh}
 dialog header {position:sticky;top:0;background:white;z-index:1}
 #content .stack {grid-template-columns:minmax(0,1fr)}

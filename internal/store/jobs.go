@@ -117,13 +117,13 @@ func (s *Store) Status(id string) (job.Job, error) {
 }
 
 type Outstanding struct {
-	ID      string
-	Process job.ProcessIdentity
-	State   job.State
+	ID, TaskID, Pool, Root string
+	Process                job.ProcessIdentity
+	State                  job.State
 }
 
 func (s *Store) Unreleased() ([]Outstanding, error) {
-	rows, err := s.db.Query(`SELECT job_id,state,coalesce(pid,0),coalesce(pgid,0),coalesce(process_start_us,0)
+	rows, err := s.db.Query(`SELECT job_id,coalesce(task_id,''),pool,coalesce(root_key,''),state,coalesce(pid,0),coalesce(pgid,0),coalesce(process_start_us,0)
  FROM jobs WHERE released_at_ms IS NULL ORDER BY sequence`)
 	if err != nil {
 		return nil, err
@@ -133,7 +133,7 @@ func (s *Store) Unreleased() ([]Outstanding, error) {
 	for rows.Next() {
 		var o Outstanding
 		p := &o.Process
-		if err := rows.Scan(&o.ID, &o.State, &p.PID, &p.PGID, &p.StartUS); err != nil {
+		if err := rows.Scan(&o.ID, &o.TaskID, &o.Pool, &o.Root, &o.State, &p.PID, &p.PGID, &p.StartUS); err != nil {
 			return nil, err
 		}
 		all = append(all, o)

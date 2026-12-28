@@ -77,7 +77,10 @@ func TestBestEffortFIFO(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(a, "sub"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	start := submit(t, c, command(a, "sleep 9"))
+	holder := command(a, "sleep 9")
+	holder.TaskID = "holder\t\x1b[31m<script>"
+	holder.Env = map[string]string{"HIDDEN": "private-value"}
+	start := submit(t, c, holder)
 	waitFor(t, c, start.ID, func(j job.Job) bool { return j.State == job.Running })
 	r := command(alias, "cat ../source")
 	r.Timeout = "300ms"
@@ -87,6 +90,13 @@ func TestBestEffortFIFO(t *testing.T) {
 	client.Close()
 	if second.State != job.Queued || second.Reason != "workspace_busy" {
 		t.Fatal(second)
+	}
+	queued := waitFor(t, c, second.ID, func(j job.Job) bool { return j.State == job.Queued })
+	if q := queued.Queue; q == nil || q.Position != 1 || q.PoolPosition != 1 || q.WorkspaceID == "" ||
+		q.Used != 1 || q.Capacity != 2 || strings.Join(q.Reasons, ",") != "workspace_busy" ||
+		len(q.Holders) != 1 || q.Holders[0].ID != start.ID || q.Holders[0].TaskID != holder.TaskID ||
+		!q.Holders[0].Workspace || q.Estimate == nil || q.Estimate.Status != "insufficient" || q.Estimate.RemainingMS != nil {
+		t.Fatal(q)
 	}
 	third := submit(t, c, command(b, "sleep 9"))
 	waitFor(t, c, third.ID, func(j job.Job) bool { return j.State == job.Running })
@@ -104,6 +114,27 @@ func TestBestEffortFIFO(t *testing.T) {
 	if err := c.Call("v1.wait", api.WaitParams{ID: second.ID, TimeoutMS: 350}, &j); err != nil || j.State != job.Queued {
 		t.Fatal(err, j)
 	}
+	q := j.Queue
+	if q == nil || q.WorkspaceID != queued.Queue.WorkspaceID || q.ElapsedMS < 300 ||
+		strings.Join(q.Reasons, ",") != "workspace_busy,pool_full" || j.Reason == nil || *j.Reason != "workspace_busy" ||
+		len(q.Holders) != 2 || q.Holders[0].ID != start.ID || q.Holders[1].ID != third.ID || q.Holders[1].Workspace {
+		t.Fatal(q)
+	}
+	data, err := json.Marshal(q)
+	if err != nil || strings.Contains(string(data), a) || strings.Contains(string(data), alias) ||
+		strings.Contains(string(data), "private-value") || strings.Contains(string(data), "sleep 9") {
+		t.Fatal("private workspace or request data in queue")
+	}
+	var text strings.Builder
+	printQueue(&text, j.Pool, q)
+	if strings.ContainsAny(text.String(), "\x1b\t") || !strings.Contains(text.String(), `holder\t\x1b[31m`) {
+		t.Fatal("unescaped task ID")
+	}
+	later := waitFor(t, c, fourth.ID, func(j job.Job) bool { return j.State == job.Queued })
+	if q := later.Queue; q == nil || q.Position != 2 || q.PoolPosition != 2 || q.WorkspaceID != "" ||
+		strings.Join(q.Reasons, ",") != "pool_full" || q.Estimate.Reason != "earlier_jobs" {
+		t.Fatal(q)
+	}
 	if err := os.WriteFile(filepath.Join(a, "source"), []byte("live"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +147,7 @@ func TestBestEffortFIFO(t *testing.T) {
 		}
 	}
 	j = waitFor(t, c, second.ID, finished)
-	if j.State != job.Succeeded || j.WaitMS == nil || *j.WaitMS < 300 {
+	if j.State != job.Succeeded || j.Queue != nil || j.WaitMS == nil || *j.WaitMS < 300 {
 		t.Fatal(j)
 	}
 	var out job.LogChunk
