@@ -73,7 +73,7 @@ func Open(dir string) (*Store, error) {
 	if err := checkExisting(uri); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite3", uri.String()+"?_journal_mode=WAL&_foreign_keys=on&_synchronous=FULL&_busy_timeout=3000&_txlock=immediate&_cache_size=-4096")
+	db, err := sql.Open("sqlite3", uri.String()+"?_journal_mode=WAL&_foreign_keys=on&_synchronous=FULL&_busy_timeout=3000&_txlock=immediate&_cache_size=-1024")
 	if err != nil {
 		return nil, err
 	}

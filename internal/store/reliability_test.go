@@ -16,6 +16,23 @@ import (
 	"resourcebroker/internal/scheduler"
 )
 
+func TestSQLitePageCache(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for name, db := range map[string]*sql.DB{"writer": s.db, "reader": s.reader} {
+		var size int
+		if err := db.QueryRow("PRAGMA cache_size").Scan(&size); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if size != -1024 {
+			t.Errorf("%s cache_size = %d, want -1024 (1 MiB)", name, size)
+		}
+	}
+}
+
 func TestUpgradePreservesOriginal(t *testing.T) {
 	dir := t.TempDir()
 	original, err := sql.Open("sqlite3", filepath.Join(dir, "broker.sqlite"))
