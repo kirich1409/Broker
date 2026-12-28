@@ -52,3 +52,31 @@ func TestPrepareBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestTelemetrySurvivesSettings(t *testing.T) {
+	dir := t.TempDir()
+	for _, explicit := range []bool{false, true} {
+		data := "[pools.compute]\ncapacity=1\n[workloads.build]\npool='compute'\n"
+		if explicit {
+			data += "[telemetry]\nmemory=false\n"
+		}
+		if err := os.WriteFile(filepath.Join(dir, "broker.toml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Read(dir)
+		if err != nil || cfg.Telemetry.Memory == explicit {
+			t.Fatal(cfg, err)
+		}
+		next, err := (Patch{Version: cfg.Version, Pools: map[string]Pool{"compute": {Capacity: 2}}}).Apply(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = Replace(dir, next); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Read(dir)
+		if err != nil || got.Telemetry.Memory == explicit || got.Pools["compute"].Capacity != 2 {
+			t.Fatal(got, err)
+		}
+	}
+}

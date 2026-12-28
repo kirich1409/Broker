@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -23,6 +24,7 @@ import (
 )
 
 type pending struct {
+	memory                   bool
 	unpin                    func()
 	id, reason               string
 	request                  job.SubmitRequest
@@ -233,6 +235,17 @@ func (c *Coordinator) finishQueued(p *pending, state job.State, reason string) e
 	return c.db.Finish(p.id, state, job.Outcome{Reason: &reason}, nil, p.logs)
 }
 
+func (c *Coordinator) forecast(p *pending, blocked string, usage scheduler.Usage) {
+	if !c.profile.Telemetry.Memory {
+		return
+	}
+	var other int
+	for _, used := range usage.Pools {
+		other += used
+	}
+	c.db.Forecast(p.id, blocked, p.workspace, p.request, other, c.Leases.MemoryIncomplete())
+}
+
 func (c *Coordinator) scheduleLocked() error {
 	c.notifyLocked()
 	if c.closing || len(c.queue) == 0 {
@@ -259,6 +272,9 @@ func (c *Coordinator) scheduleLocked() error {
 			if reason != p.reason {
 				if err := c.db.Waiting(p.id, reason); err != nil {
 					return err
+				}
+				if p.reason == "" {
+					c.forecast(p, reason, usage)
 				}
 				p.reason = reason
 			}
@@ -292,6 +308,8 @@ func (c *Coordinator) scheduleLocked() error {
 				data, _ := json.Marshal(targets)
 				if req.Env == nil {
 					req.Env = map[string]string{}
+				} else {
+					req.Env = maps.Clone(req.Env)
 				}
 				req.Env["BROKER_TARGETS"] = string(data)
 			}
@@ -303,6 +321,8 @@ func (c *Coordinator) scheduleLocked() error {
 				}
 				return err
 			}
+			p.memory = c.profile.Telemetry.Memory
+			c.forecast(p, "", usage)
 			usage.Hold(p.claim)
 			c.active[p.id] = func() { cancel(context.Canceled) }
 			c.work.Add(1)
@@ -323,7 +343,7 @@ func (c *Coordinator) remove(i int) {
 func (c *Coordinator) run(ctx context.Context, p *pending, req job.SubmitRequest) {
 	defer c.work.Done()
 	var group int
-	result := executor.RunContext(ctx, p.timeout, c.dir, p.id, req, func(identity job.ProcessIdentity) error {
+	result := executor.RunContext(ctx, p.timeout, c.dir, p.id, req, p.memory, func(identity job.ProcessIdentity) error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if ctx.Err() != nil {

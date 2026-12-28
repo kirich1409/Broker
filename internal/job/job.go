@@ -53,6 +53,7 @@ type ProcessIdentity struct {
 // GroupMemory describes periodic observations of a command's process group.
 // The two peaks may come from different rounds. Never add them together.
 type GroupMemory struct {
+	MaxPressure   *int32 `json:"max-pressure-level,omitempty"`
 	PeakFootprint *int64 `json:"peak-footprint-bytes"`
 	PeakAt        *int64 `json:"peak-at-ms"`
 	Processes     int    `json:"processes-at-peak"`
@@ -85,22 +86,23 @@ type Artifact struct {
 }
 
 type Job struct {
-	Sequence       int64      `json:"sequence"`
-	Workload       string     `json:"workload"`
-	Pool           string     `json:"pool"`
-	Tool           string     `json:"tool"`
-	Temperature    *string    `json:"temperature"`
-	WaitMS         *int64     `json:"wait-ms"`
-	Artifacts      []Artifact `json:"artifacts,omitempty"`
-	LogExpiresAt   *int64     `json:"log-expires-at,omitempty"`
-	ID             string     `json:"job-id"`
-	TaskID         string     `json:"task-id,omitempty"`
-	State          State      `json:"state"`
-	Accepted       int64      `json:"accepted-at-ms"`
-	Started        *int64     `json:"started-at-ms"`
-	Finished       *int64     `json:"finished-at-ms"`
-	CleanupPending bool       `json:"cleanup-pending"`
-	Scope          string     `json:"rss-scope"`
+	Shadow         *MemoryShadow `json:"memory-shadow,omitempty"`
+	Sequence       int64         `json:"sequence"`
+	Workload       string        `json:"workload"`
+	Pool           string        `json:"pool"`
+	Tool           string        `json:"tool"`
+	Temperature    *string       `json:"temperature"`
+	WaitMS         *int64        `json:"wait-ms"`
+	Artifacts      []Artifact    `json:"artifacts,omitempty"`
+	LogExpiresAt   *int64        `json:"log-expires-at,omitempty"`
+	ID             string        `json:"job-id"`
+	TaskID         string        `json:"task-id,omitempty"`
+	State          State         `json:"state"`
+	Accepted       int64         `json:"accepted-at-ms"`
+	Started        *int64        `json:"started-at-ms"`
+	Finished       *int64        `json:"finished-at-ms"`
+	CleanupPending bool          `json:"cleanup-pending"`
+	Scope          string        `json:"rss-scope"`
 	Outcome
 }
 

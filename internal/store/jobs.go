@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -106,6 +107,11 @@ func (s *Store) Status(id string) (job.Job, error) {
 	j, err := scanJob(s.db.QueryRow("SELECT "+jobColumns+" FROM jobs WHERE job_id=?", id))
 	if err == nil && j.State == job.Succeeded {
 		j.Artifacts, err = s.Artifacts(id)
+	}
+	if err == nil {
+		items := []job.Job{j}
+		attachShadow(context.Background(), s.db, items)
+		j = items[0]
 	}
 	return j, err
 }
