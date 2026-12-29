@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -50,25 +51,97 @@ def verify_signature(binary, team, online):
             and not any("adhoc" in s.lower() for s in info), "unexpected signature")
 
 
-def sign(binary, team, env):
-    fingerprint = env["DEVELOPER_ID_SHA1"]
-    password = env["DEVELOPER_ID_P12_PASSWORD"]
-    require(password and re.fullmatch("[0-9A-Fa-f]{40}", fingerprint), "invalid signing inputs")
+def check(ok, code):
+    # Only literal labels may cross the diagnostics boundary.
+    if not ok:
+        print("FAILED "+code, flush=True)
+        raise ValueError("check failed")
+
+
+@contextmanager
+def stage(code):
+    try:
+        yield
+    except Exception:
+        print("FAILED "+code, flush=True)
+        raise ValueError("step failed") from None
+
+
+def identities(chain, fingerprint, valid=False):
+    # Without -v security can list the same identity twice and append a
+    # parenthesized trust error to a matching (but invalid) identity.
+    with stage("identity_query"):
+        flags = ("-v",) if valid else ()
+        data = tool(SECURITY, "find-identity", *flags, "-p", "codesigning", chain)
+        rows = re.findall(r'^[ \t]*\d+\)[ \t]+([a-fA-F0-9]{40})[ \t]+"([^\r\n]+)"'
+                          r'(?:[ \t]+\(([^)\r\n]+)\))?[ \t]*$', data.decode(), re.M)
+        return {name for sha, name, error in rows if sha.upper() == fingerprint
+                and not (valid and error)}
+
+
+@contextmanager
+def identity(team, env):
+    encoded = env.get("DEVELOPER_ID_P12_BASE64", "")
+    password = env.get("DEVELOPER_ID_P12_PASSWORD")
+    fingerprint = env.get("DEVELOPER_ID_SHA1", "")
+    check(fingerprint, "sha1_missing")
+    check(re.fullmatch("[0-9A-Fa-f]{40}", fingerprint), "sha1_format")
+    fingerprint = fingerprint.upper()
+    check(password, "password_missing")
+    check(encoded, "p12_missing")
+    check(not any(c.isspace() for c in encoded), "base64_whitespace")
+    with stage("base64_invalid"):
+        payload = base64.b64decode(encoded, validate=True)
+        require(base64.b64encode(payload).decode() == encoded, "noncanonical base64")
+    # A PFX starts with an ASN.1 SEQUENCE. Leave parsing to security import.
+    check(payload.startswith(b"\x30"), "p12_not_sequence")
     with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
         p12, chain = Path(tmp)/"certificate.p12", Path(tmp)/"build.keychain-db"
-        p12.write_bytes(base64.b64decode(env["DEVELOPER_ID_P12_BASE64"], validate=True))
+        p12.write_bytes(payload)
         unlock = secrets.token_hex(32)
-        tool(SECURITY, "create-keychain", "-p", unlock, chain)
+        created = False
         try:
-            tool(SECURITY, "unlock-keychain", "-p", unlock, chain)
-            tool(SECURITY, "import", p12, "-k", chain, "-P", password, "-T", CODESIGN)
-            tool(SECURITY, "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
-                 "-s", "-k", unlock, chain)
+            with stage("keychain_create"):
+                tool(SECURITY, "create-keychain", "-p", unlock, chain)
+                created = True
+            with stage("keychain_unlock"):
+                tool(SECURITY, "unlock-keychain", "-p", unlock, chain)
+            with stage("p12_import_password_or_format"):
+                tool(SECURITY, "import", p12, "-k", chain, "-P", password, "-T", CODESIGN)
+            with stage("certificate_query"):
+                certs = tool(SECURITY, "find-certificate", "-a", "-Z", chain)
+                hashes = re.findall(rb"^[ \t]*SHA-1 hash:[ \t]*([A-F0-9]{40})[ \t]*$",
+                                    certs, re.M | re.I)
+            check(fingerprint.encode() in (h.upper() for h in hashes), "certificate_sha1_mismatch")
+            names = identities(chain, fingerprint)
+            check(names, "key_pair_missing")
+            developer = {name for name in names if name.startswith("Developer ID Application: ")}
+            check(developer, "not_developer_id_application")
+            matches = {name for name in developer if name.endswith(f" ({team})")}
+            check(matches, "team_mismatch")
+            with stage("key_partition_access"):
+                tool(SECURITY, "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
+                     "-s", "-k", unlock, chain)
+            check(matches & identities(chain, fingerprint, valid=True), "identity_not_trusted")
+            yield chain, fingerprint
+        finally:
+            failing = sys.exc_info()[0] is not None
+            if created or chain.exists():
+                try:
+                    tool(SECURITY, "delete-keychain", chain)
+                except Exception:
+                    print("FAILED keychain_delete", flush=True)
+                    if not failing:
+                        raise ValueError("cleanup failed") from None
+
+
+def sign(binary, team, env):
+    with identity(team, env) as (chain, fingerprint):
+        with stage("codesign"):
             tool(CODESIGN, "--force", "--keychain", chain, "--sign", fingerprint,
                  "--timestamp", "--options", "runtime", "--identifier", IDENTIFIER, binary)
-        finally:
-            tool(SECURITY, "delete-keychain", chain)
-    verify_signature(binary, team, online=False)
+    with stage("signature_verification"):
+        verify_signature(binary, team, online=False)
 
 
 def notarize(signed, env):
@@ -129,13 +202,19 @@ def main(action, env):
             and env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_REF_PROTECTED"] == "true"
             and env["GITHUB_SHA"] == env["COMMIT"] and env["GITHUB_REPOSITORY"] == "kirich1409/Broker",
             "unprotected source")
+    team = env.get("APPLE_TEAM_ID", "")
+    check(re.fullmatch(TEAM, team), "team_format")
+    if action == "diagnose":
+        r.version(env["COMMIT"], None)
+        with identity(team, env):
+            pass
+        print("Developer ID checks passed", flush=True)
+        return
     tag = r.version(env["COMMIT"], env["TAG"])
-    team, temp = env["APPLE_TEAM_ID"], Path(env["RUNNER_TEMP"])
-    require(re.fullmatch(TEAM, team), "invalid Team ID")
+    temp = Path(env["RUNNER_TEMP"])
     if action == "sign":
-        require(all(env[k] for k in ("ASC_ISSUER_ID", "ASC_KEY_ID", "ASC_KEY_BASE64",
-                                     "DEVELOPER_ID_P12_BASE64", "DEVELOPER_ID_P12_PASSWORD",
-                                     "DEVELOPER_ID_SHA1")), "missing credentials")
+        check(all(env.get(k) for k in ("ASC_ISSUER_ID", "ASC_KEY_ID", "ASC_KEY_BASE64")),
+              "notary_credentials_missing")
         files = read_pair(temp/"unsigned", tag, env["DIGEST"])
         blob = seal(files, team, env)
         r.write_archive(temp/"candidate", tag, blob)
@@ -155,4 +234,6 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1], os.environ)
     except Exception:
+        if sys.argv[1:2] == ["diagnose"]:
+            sys.exit("Developer ID diagnostics failed.")
         sys.exit("Signing or notarization check failed. No release authorized.")

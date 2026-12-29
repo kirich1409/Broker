@@ -16,6 +16,8 @@ from test_release import executable
 SHA, OID, TEAM, TAG = "a"*40, "b"*40, "Z"*10, "v1.2.3"
 JOB = "01234567-aaaa-bbbb-cccc-abcdef012345"
 FAKE = base64.b64encode(b"fixture").decode()
+CERT = "E"*40
+PAIR = f'  1) {CERT} "Developer ID Application: Example ({TEAM})"'.encode()
 INFO = f"""Identifier={signing.IDENTIFIER}
 CodeDirectory v=20500 size=400 flags=0x10000(runtime) hashes=1+1
 Authority=Developer ID Application: Example ({TEAM})
@@ -33,7 +35,7 @@ class GateTests(unittest.TestCase):
 
         replace(r.subprocess, "Popen", side_effect=AssertionError("unexpected external process"))
         replace(r, "print", create=True)
-        replace(signing, "print", create=True)
+        self.log = replace(signing, "print", create=True)
         self.tool = replace(signing, "tool", side_effect=self.apple)
         self.gh = replace(gate, "gh", side_effect=self.github)
         self.ref = replace(r, "check_source", return_value=OID)
@@ -47,9 +49,12 @@ class GateTests(unittest.TestCase):
                         TAG=TAG, RUNNER_TEMP=tmp.name, GITHUB_OUTPUT=str(self.temp/"output"),
                         APPLE_TEAM_ID=TEAM,
                         DEVELOPER_ID_P12_PASSWORD="fixture", DEVELOPER_ID_SHA1="e"*40,
-                        DEVELOPER_ID_P12_BASE64=FAKE, ASC_KEY_BASE64=FAKE,
+                        DEVELOPER_ID_P12_BASE64=base64.b64encode(b"\x30fixture").decode(), ASC_KEY_BASE64=FAKE,
                         ASC_ISSUER_ID=JOB, ASC_KEY_ID=TEAM, PUBLISH="true", CANDIDATE_RUN="123")
         self.info = INFO
+        self.certs = f"SHA-1 hash: {CERT}\n".encode()
+        self.all_pairs = b"Matching identities\n"+PAIR+b"\nValid identities only\n"+PAIR+b"\n"
+        self.trusted = PAIR+b"\n     1 valid identities found\n"
         self.status = "Accepted"
         self.ticket = True
         self.tamper = False
@@ -65,6 +70,10 @@ class GateTests(unittest.TestCase):
 
     def apple(self, *args, **kwargs):
         if args[0] == signing.SECURITY:
+            if args[1] == "find-certificate":
+                return self.certs
+            if args[1] == "find-identity":
+                return self.trusted if "-v" in args else self.all_pairs
             return b""
         if args[0] == signing.CODESIGN:
             if "--sign" in args:
@@ -168,6 +177,91 @@ class GateTests(unittest.TestCase):
         self.assertFalse(self.tool.call_args.args[-1].parent.exists())
         self.assertFalse((self.temp/"candidate").exists())
 
+    def test_diagnose_only_one_temporary_keychain(self):
+        env = {k: v for k, v in self.env.items() if not k.startswith("ASC_")
+               and k not in ("TAG", "RUNNER_TEMP", "GITHUB_OUTPUT")}
+        signing.main("diagnose", env)
+        calls = [c.args for c in self.tool.call_args_list]
+        self.assertTrue(all(c[0] == signing.SECURITY for c in calls))
+        self.assertEqual([c[1] for c in calls], [
+            "create-keychain", "unlock-keychain", "import", "find-certificate",
+            "find-identity", "set-key-partition-list", "find-identity", "delete-keychain"])
+        chain = calls[0][-1]
+        self.assertTrue(all(chain in c for c in calls))
+        self.assertEqual(calls[2][-2:], ("-T", signing.CODESIGN))
+        self.assertEqual(calls[4][2:], ("-p", "codesigning", chain))
+        self.assertEqual(calls[6][2:], ("-v", "-p", "codesigning", chain))
+        self.assertFalse(chain.parent.exists())
+        self.log.assert_called_once_with("Developer ID checks passed", flush=True)
+        self.gh.assert_not_called()
+        self.assertFalse(list(self.temp.iterdir()))
+
+    def test_diagnose_rejects_bad_inputs_before_import(self):
+        for key in ("GITHUB_REF", "GITHUB_SHA", "GITHUB_REF_PROTECTED", "GITHUB_REPOSITORY",
+                    "GITHUB_EVENT_NAME", "GITHUB_ACTIONS"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                signing.main("diagnose", {**self.env, key: "untrusted"})
+        for change, code in [
+                (dict(GITHUB_SHA="x", COMMIT="x"), None),
+                (dict(APPLE_TEAM_ID=""), "team_format"),
+                (dict(DEVELOPER_ID_SHA1=""), "sha1_missing"),
+                (dict(DEVELOPER_ID_SHA1="a"*39), "sha1_format"),
+                (dict(DEVELOPER_ID_P12_PASSWORD=""), "password_missing"),
+                (dict(DEVELOPER_ID_P12_BASE64=""), "p12_missing"),
+                (dict(DEVELOPER_ID_P12_BASE64=FAKE+"\n"), "base64_whitespace"),
+                (dict(DEVELOPER_ID_P12_BASE64=base64.b64encode(b"MII-encoded-text").decode()), "p12_not_sequence"),
+                (dict(DEVELOPER_ID_P12_BASE64="bad-secret"), "base64_invalid")]:
+            self.log.reset_mock()
+            with self.subTest(code=code), self.assertRaises(ValueError):
+                signing.main("diagnose", {**self.env, **change})
+            if code:
+                self.log.assert_called_once_with("FAILED "+code, flush=True)
+        self.tool.assert_not_called()
+
+    def test_identity_failures_are_distinct_and_shared(self):
+        self.unsigned()
+        other = PAIR.replace(CERT.encode(), b"A"*40)
+        invalid = PAIR+b" (CSSMERR_TP_NOT_TRUSTED)\n"
+        for change, code in [
+                (dict(certs=b"SHA-1 hash: "+b"A"*40), "certificate_sha1_mismatch"),
+                (dict(all_pairs=other), "key_pair_missing"),
+                (dict(all_pairs=PAIR.replace(b"Application:", b"Installer:")), "not_developer_id_application"),
+                (dict(all_pairs=PAIR.replace(TEAM.encode(), b"A"*10)+b"\n"+other), "team_mismatch"),
+                (dict(all_pairs=invalid, trusted=other), "identity_not_trusted"),
+                (dict(trusted=invalid), "identity_not_trusted")]:
+            for action in ("diagnose", "sign"):
+                self.tool.reset_mock()
+                self.log.reset_mock()
+                with self.subTest(code=code, action=action), patch.dict(self.__dict__, change), self.assertRaises(ValueError):
+                    signing.main(action, self.env)
+                self.log.assert_called_with("FAILED "+code, flush=True)
+                self.assertEqual(self.tool.call_args.args[1], "delete-keychain")
+                self.assertTrue(all(c.args[0] == signing.SECURITY for c in self.tool.call_args_list))
+
+    def test_private_tool_failure_and_cleanup(self):
+        for operation, code in [("create-keychain", "keychain_create"),
+                                ("unlock-keychain", "keychain_unlock"),
+                                ("import", "p12_import_password_or_format"),
+                                ("set-key-partition-list", "key_partition_access"),
+                                ("delete-keychain", "keychain_delete")]:
+            def fail(*args, **kwargs):
+                if args[1] == "create-keychain":
+                    args[-1].touch()
+                if args[1] == operation or operation == "import" and args[1] == "delete-keychain":
+                    raise signing.subprocess.CalledProcessError(1, args, stderr=b"private diagnostics")
+                return self.apple(*args, **kwargs)
+            self.log.reset_mock()
+            self.tool.side_effect = fail
+            with self.subTest(operation=operation), self.assertRaises(ValueError) as err:
+                signing.main("diagnose", self.env)
+            expected = ["FAILED "+code]
+            if operation == "import":
+                expected.append("FAILED keychain_delete")
+            self.assertEqual([c.args for c in self.log.call_args_list], [(label,) for label in expected])
+            self.assertNotIn("private", str(err.exception))
+            self.assertEqual(self.tool.call_args.args[1], "delete-keychain")
+            self.assertFalse(self.tool.call_args.args[-1].parent.exists())
+
     def test_no_candidate_on_error(self):
         self.unsigned()
         for change in (dict(status="Invalid"), dict(status="In Progress"), dict(ticket=False),
@@ -265,6 +359,28 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("secrets.", build+publish)
         self.assertNotIn("scripts/release.py verify", publish)
         self.assertIn("scripts/release.py verify", sign)
+
+    def test_diagnostics_boundary(self):
+        workflows = r.ROOT/".github/workflows"
+        text = (workflows/"signing-diagnostics.yml").read_text()
+        for forbidden in ("pull_request", "push:", "write", "macos-publication", "artifact",
+                          "ASC_", "ENABLE_MACOS", "github.token", "release_gate"):
+            self.assertNotIn(forbidden, text)
+        before, step = text.split("- name: Check Developer ID without signing")
+        for guard in ("workflow_dispatch:", "environment: macos-signing", "contents: read",
+                      "github.repository == 'kirich1409/Broker'", "github.ref == 'refs/heads/main'",
+                      "github.ref_protected && github.sha == inputs.sha", "persist-credentials: false",
+                      "ref: ${{ github.sha }}", "git ls-remote --exit-code"):
+            self.assertIn(guard, before)
+        self.assertNotIn("secrets.", before)
+        self.assertNotIn("vars.", before)
+        self.assertEqual(step.count("secrets."), 2)
+        self.assertEqual(step.count("vars."), 2)
+        for key in ("DEVELOPER_ID_P12_BASE64", "DEVELOPER_ID_P12_PASSWORD"):
+            self.assertIn(key+": ${{ secrets."+key+" }}", step)
+        for key in ("APPLE_TEAM_ID", "DEVELOPER_ID_SHA1"):
+            self.assertIn(key+": ${{ vars."+key+" }}", step)
+        self.assertTrue(step.endswith("run: /usr/bin/python3 -I -B scripts/sign_release.py diagnose\n"))
 
 
 if __name__ == "__main__":
