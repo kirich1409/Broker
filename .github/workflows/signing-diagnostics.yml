@@ -1,0 +1,48 @@
+name: macOS signing diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Approved full commit SHA (protected main)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    if: >-
+      ${{ github.repository == 'kirich1409/Broker' && github.ref == 'refs/heads/main' &&
+          github.ref_protected && github.sha == inputs.sha }}
+    environment: macos-signing
+    runs-on: macos-15
+    timeout-minutes: 10
+    env:
+      COMMIT: ${{ inputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require the reviewed checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = kirich1409/Broker
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_SHA" = "$COMMIT"
+          test "$(git rev-parse --verify HEAD)" = "$COMMIT"
+          changes=$(git status --porcelain --untracked-files=normal)
+          test -z "$changes"
+          remote=$(git ls-remote --exit-code https://github.com/kirich1409/Broker.git refs/heads/main)
+          test "$remote" = "$COMMIT"$'\t'refs/heads/main
+      - name: Check Developer ID without signing
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          DEVELOPER_ID_SHA1: ${{ vars.DEVELOPER_ID_SHA1 }}
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: /usr/bin/python3 -I -B scripts/sign_release.py diagnose
