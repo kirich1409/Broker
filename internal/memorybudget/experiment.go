@@ -58,7 +58,7 @@ type Update struct {
 // Evaluate imports only confirmed obligations. The caller serializes proposals,
 // persists the new balance and starts work only after the transaction commits.
 func Evaluate(c Config, p Probe, f Frame, history Checkpoint, now int64) Update {
-	g := New(c.Node, c.Reserve, c.Limit)
+	g := newLedger(c.Node, c.Reserve, c.Limit)
 	g.pressure = latch{last: history.Last, counted: history.Counted, streak: history.Streak, paused: history.Paused}
 	u := Update{Checkpoint: history}
 	for _, e := range p.Active {
@@ -156,9 +156,6 @@ func Evaluate(c Config, p Probe, f Frame, history Checkpoint, now int64) Update 
 			}
 		}
 	}
-	// Gate.Try supplies the same validation, hysteresis, checked arithmetic
-	// and all-or-nothing evaluation used by ramlab. Durable job/lease state
-	// supplies idempotence; the enclosing queue owns the retry deadline.
 	// Do not ignore a measured local runtime whose forecast is absent.
 	for k := range f.Measured {
 		if k.Node != c.Node {
@@ -170,29 +167,30 @@ func Evaluate(c Config, p Probe, f Frame, history Checkpoint, now int64) Update 
 			missing = true
 		}
 	}
-	if invalid || len(needs) == 0 || len(needs) != len(p.Resources) && len(p.Resources) > 0 || (hasLocal(c.Node, needs) && (missing || forecastMissing || !coherent)) {
-		g.observe(now, f.Snapshot)
-		u.Decision = Decision{State: "wait", Reason: "usage_unknown"}
+	// SQLite owns idempotence and the queue owns retry deadlines. Keep
+	// independent observations, even if a binding or forecast is missing.
+	var plan request
+	switch {
+	case invalid:
+		// An empty request is rejected after feeding the pressure latch.
+	case len(needs) == 0 || len(needs) != len(p.Resources) && len(p.Resources) > 0 ||
+		(hasLocal(c.Node, needs) && (missing || forecastMissing || !coherent)):
+		plan.missing = "usage_unknown"
 		if forecastMissing {
-			u.Reason = "forecast_unknown"
+			plan.missing = "forecast_unknown"
 		}
 		if !coherent {
-			u.Reason = "host_unknown"
+			plan.missing = "host_unknown"
 		}
-		if invalid {
+	default:
+		plan = g.request(now, p.ID, needs)
+		if plan.targets == nil {
 			u.Decision = Decision{State: "rejected", Reason: "invalid"}
+			return u
 		}
-	} else {
-		u.Decision = g.Try(now, f.Snapshot, p.ID, needs)
 	}
+	u.Decision, u.Reserve = g.decide(plan, g.observe(now, f.Snapshot))
 	u.Checkpoint = Checkpoint{g.pressure.last, g.pressure.counted, g.pressure.streak, g.pressure.paused}
-	if u.State == "start" {
-		for k, peak := range g.active {
-			if _, intent := requested[k]; intent || (k.Kind == "group" && k.Run == p.ID) {
-				u.Reserve = append(u.Reserve, Consumer{Key: k, Peak: peak, Started: g.started[k]})
-			}
-		}
-	}
 	return u
 }
 

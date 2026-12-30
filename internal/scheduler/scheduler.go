@@ -1,5 +1,5 @@
-// Package scheduler makes admission decisions from reservations only. Measured
-// memory and CPU never change the concurrency policy.
+// Package scheduler defines admission decisions. Measured memory and CPU
+// never change the concurrency policy.
 package scheduler
 
 // Policy evaluates a request without changing its inputs or making reservations.
@@ -17,9 +17,16 @@ const (
 )
 
 type Decision[Grant any] struct {
-	State  State
-	Reason string
-	Grant  Grant // only on Admit
+	State   State
+	Reason  string
+	Grant   Grant // only on Admit
+	Balance *Balance
+}
+
+// Balance optionally explains a decision, including a wait. Both amounts
+// use the policy's units (bytes for RAM). Unknown amounts leave Balance nil.
+type Balance struct {
+	Available, Required int64
 }
 
 // Each command requests one slot by pool name. No measurements are needed.
