@@ -159,7 +159,7 @@ func open(dir string, cfg *memorybudget.Config) (*Store, error) {
 	reader.SetConnMaxIdleTime(time.Minute)
 	s := &Store{db: db, reader: reader}
 	if cfg != nil {
-		s.budget = &budgetStore{Reader: memorybudget.NewReader(*cfg)}
+		s.budget = &budgetStore{Reader: memorybudget.NewReader(*cfg), now: time.Now}
 	}
 	return s, nil
 }

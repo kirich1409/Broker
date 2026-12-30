@@ -92,7 +92,7 @@ func Evaluate(c Config, p Probe, f Frame, history Checkpoint, now int64) Update 
 	}
 	// A stopped run retires only on fresh positive evidence. An absent key
 	// remains committed, and the gate will demand its current reading.
-	coherent := fresh(now, f.At) && f.At >= history.Last
+	coherent := f.Fresh(now) && f.At >= history.Last
 	if coherent {
 		for k, instance := range f.Instances {
 			if k.Node != c.Node {

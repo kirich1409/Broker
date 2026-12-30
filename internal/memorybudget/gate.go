@@ -105,8 +105,9 @@ func (g *Gate) Stopped(k Key) {
 
 func value(n int64) *int64 { return &n }
 
-func fresh(now, at int64) bool {
-	return at > 0 && at <= now && now-at <= FreshMS
+// Fresh applies the same time window at evaluation and just before commit.
+func (s Snapshot) Fresh(now int64) bool {
+	return s.At > 0 && s.At <= now && now-s.At <= FreshMS
 }
 
 // Try serializes the whole set. A replay acknowledges the original result,
@@ -159,7 +160,7 @@ func (g *Gate) Try(now int64, view Snapshot, id string, needs []Need) Decision {
 // recovery against existing commitments, independently of the next request.
 func (g *ledger) observe(now int64, s Snapshot) policySnapshot {
 	snapshot := policySnapshot{Snapshot: s, node: g.node, active: g.active, stopped: g.stopped, now: now, limit: g.limit}
-	if !fresh(now, s.At) || s.At < g.pressure.last || (s.Pressure != 1 && s.Pressure != 2 && s.Pressure != 4) {
+	if !s.Fresh(now) || s.At < g.pressure.last || (s.Pressure != 1 && s.Pressure != 2 && s.Pressure != 4) {
 		g.pressure.gap()
 		snapshot.problem, snapshot.paused = "host_unknown", g.pressure.paused
 		return snapshot
