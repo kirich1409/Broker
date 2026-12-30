@@ -2,11 +2,7 @@
 // experiment. The default policy remains concurrency. Times are milliseconds.
 package memorybudget
 
-import (
-	"maps"
-	"math"
-	"sync"
-)
+import "sync"
 
 const (
 	FreshMS   int64 = 5000
@@ -70,13 +66,18 @@ type attempt struct {
 // Gate owns one node. Only a confirmed stop retires a key. The replay log
 // lasts for the bounded experiment, with no persistence or automatic expiry.
 type Gate struct {
-	mu             sync.Mutex
+	mu  sync.Mutex
+	ops map[string]*attempt
+	ledger
+}
+
+type ledger struct {
+	policy         policy
 	node           string
 	reserve, limit int64
 	active         map[Key]int64
 	started        map[Key]int64
 	stopped        map[Key]bool
-	ops            map[string]*attempt
 	pressure       latch
 }
 
@@ -84,7 +85,14 @@ type Gate struct {
 // AFTER the OS allowance and BEFORE current consumption by the experiment.
 // Zero selects real free pages.
 func New(node string, reserve, limit int64) *Gate {
-	return &Gate{node: node, reserve: reserve, limit: limit, active: map[Key]int64{}, started: map[Key]int64{}, stopped: map[Key]bool{}, ops: map[string]*attempt{}}
+	return &Gate{ledger: newLedger(node, reserve, limit), ops: map[string]*attempt{}}
+}
+
+func newLedger(node string, reserve, limit int64) ledger {
+	return ledger{
+		policy: ramPolicy{}, node: node, reserve: reserve, limit: limit,
+		active: map[Key]int64{}, started: map[Key]int64{}, stopped: map[Key]bool{},
+	}
 }
 
 func (g *Gate) Stopped(k Key) {
@@ -101,41 +109,18 @@ func fresh(now, at int64) bool {
 	return at > 0 && at <= now && now-at <= FreshMS
 }
 
-func add(sum *int64, v int64) bool {
-	if v < 0 || v > math.MaxInt64-*sum {
-		return false
-	}
-	*sum += v
-	return true
-}
-
 // Try serializes the whole set. A replay acknowledges the original result,
 // never a second start. Calls waiting for more data hold no resources.
 func (g *Gate) Try(now int64, view Snapshot, id string, needs []Need) Decision {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	invalid := Decision{State: "rejected", Reason: "invalid"}
-	if id == "" || now <= 0 || g.node == "" || g.reserve < 0 || g.limit < 0 || len(needs) == 0 {
+	req := g.request(now, id, needs)
+	plan := req.targets
+	if plan == nil {
 		return invalid
 	}
-	plan := map[Key]target{}
-	for _, n := range needs {
-		if n.Node == "" || n.Run == "" || (n.Kind != "group" && n.Kind != "instance") || (n.Warm && n.Kind != "instance") {
-			return invalid
-		}
-		t := target{warm: n.Warm, known: n.Peak != nil}
-		if t.known {
-			t.peak = *n.Peak
-			if t.peak < 0 {
-				return invalid
-			}
-		}
-		if prev, ok := plan[n.Key]; ok && prev != t {
-			return invalid
-		}
-		plan[n.Key] = t
-	}
-	h, problem := g.observe(now, view)
+	snapshot := g.observe(now, view)
 	a := g.ops[id]
 	if a == nil {
 		a = &attempt{start: now, plan: plan}
@@ -162,17 +147,22 @@ func (g *Gate) Try(now int64, view Snapshot, id string, needs []Need) Decision {
 		}
 		a.plan = plan
 	}
-	d := g.evaluate(now, view, plan, h, problem)
+	d, grant := g.decide(req, snapshot)
+	for _, e := range grant {
+		g.active[e.Key], g.started[e.Key] = e.Peak, e.Started
+	}
 	a.last = d.copy()
 	return d
 }
 
 // Feed the latch even when a slot is blocked or a forecast is missing. Check
 // recovery against existing commitments, independently of the next request.
-func (g *Gate) observe(now int64, s Snapshot) (int64, string) {
+func (g *ledger) observe(now int64, s Snapshot) policySnapshot {
+	snapshot := policySnapshot{Snapshot: s, node: g.node, active: g.active, stopped: g.stopped, now: now, limit: g.limit}
 	if !fresh(now, s.At) || s.At < g.pressure.last || (s.Pressure != 1 && s.Pressure != 2 && s.Pressure != 4) {
 		g.pressure.gap()
-		return 0, "host_unknown"
+		snapshot.problem, snapshot.paused = "host_unknown", g.pressure.paused
+		return snapshot
 	}
 	var measured, prior int64
 	var missing, overflow bool
@@ -201,72 +191,6 @@ func (g *Gate) observe(now int64, s Snapshot) (int64, string) {
 		h = *s.Free - g.reserve
 	}
 	g.pressure.observe(s.At, s.Pressure, problem == "" && h >= prior)
-	return h, problem
-}
-
-func (g *Gate) evaluate(now int64, s Snapshot, plan map[Key]target, h int64, problem string) Decision {
-	var d Decision
-	result := func(state, reason string) Decision { d.State, d.Reason = state, reason; return d }
-	next := maps.Clone(g.active)
-	var demand int64
-	var local, conflict, unknown, overflow bool
-	for k, t := range plan {
-		if k.Node != g.node {
-			continue
-		}
-		local = true
-		_, exists := g.active[k]
-		if g.stopped[k] || exists != t.warm {
-			conflict = true
-		}
-		if !t.known {
-			unknown = true
-		}
-		if !add(&demand, t.peak) {
-			overflow = true
-		}
-		next[k] = t.peak
-	}
-	// Priorities must not depend on map iteration order.
-	switch {
-	case conflict:
-		return result("rejected", "lifetime_conflict")
-	case overflow || (local && problem == "overflow"):
-		return result("rejected", "overflow")
-	case g.limit > 0 && demand > g.limit:
-		return result("rejected", "too_large")
-	case s.Blocked:
-		return result("wait", "concurrency")
-	case !local:
-		return result("start", "external")
-	case unknown:
-		return result("wait", "forecast_unknown")
-	case problem != "":
-		return result("wait", problem)
-	}
-	var total int64
-	for k, p := range next {
-		var m int64
-		if _, active := g.active[k]; active {
-			m = *s.Measured[k].Bytes
-		}
-		if !add(&total, max(0, p-m)) {
-			return result("rejected", "overflow")
-		}
-	}
-	d.Headroom, d.Growth = value(max(0, h)), value(total)
-	d.Remaining = value(*d.Headroom - total)
-	if g.pressure.paused {
-		return result("wait", "pressure")
-	}
-	if h < total {
-		return result("wait", "low_headroom")
-	}
-	for k, t := range plan {
-		if k.Node == g.node && !t.warm {
-			g.started[k] = now
-		}
-	}
-	g.active = next
-	return result("start", "fits")
+	snapshot.headroom, snapshot.problem, snapshot.paused = h, problem, g.pressure.paused
+	return snapshot
 }
