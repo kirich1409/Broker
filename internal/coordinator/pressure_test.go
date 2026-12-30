@@ -201,3 +201,52 @@ func TestPressureGuardReadyWithdrawn(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+// An active lease neither consumes a build slot nor lets its user skip the
+// workspace, pool or pressure checks. Queued work must not pin the lease.
+func TestQuotaGuardPrecedence(t *testing.T) {
+	c, pause := guardProfile(t)
+	offer := offerRAM(t, c, "left")
+	g, err := c.Leases.Confirm(offer.ID)
+	if err != nil || g.State != "granted" {
+		t.Fatal(g.State, err)
+	}
+	first := command(t, "/bin/sleep", "30")
+	if r, err := c.Submit(first); err != nil || r.State != job.Starting {
+		t.Fatal(r, err)
+	}
+	conflict := command(t, "/usr/bin/true")
+	conflict.Root, conflict.LeaseID = first.Root, g.LeaseID
+	waiting, err := c.Submit(conflict)
+	if err != nil || waiting.State != job.Queued || waiting.Reason != "workspace_busy" {
+		t.Fatal(waiting, err)
+	}
+	// BestEffortFIFO: a different root can take the second slot.
+	if r, err := c.Submit(command(t, "/bin/sleep", "30")); err != nil || r.State != job.Starting {
+		t.Fatal(r, err)
+	}
+	pause()
+	other := command(t, "/usr/bin/true")
+	other.LeaseID = g.LeaseID
+	if r, err := c.Submit(other); err != nil || r.State != job.Queued || r.Reason != "pool_full" {
+		t.Fatal(r, err)
+	}
+	if r, err := c.Submit(conflict); err != nil || r.ID != waiting.ID || !r.Replayed || r.Reason != "workspace_busy" {
+		t.Fatal(r, err)
+	}
+	j, err := c.Status(waiting.ID)
+	if err != nil || j.Queue == nil || j.Queue.Used != 2 ||
+		strings.Join(j.Queue.Reasons, ",") != "workspace_busy,pool_full,memory_pressure" {
+		t.Fatal(j.Queue, err)
+	}
+	if j, err := c.Cancel(waiting.ID); err != nil || j.State != job.Cancelled || j.Started != nil {
+		t.Fatal(j, err)
+	}
+	if s, err := c.Leases.Status(offer.ID); err != nil || s.State != "granted" || s.InUse || s.ExpiresAt != g.ExpiresAt {
+		t.Fatal(s, err)
+	}
+	if _, err := c.Leases.Release(g.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+	awaitLease(t, c, offer.ID, "released")
+}

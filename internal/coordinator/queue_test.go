@@ -109,7 +109,7 @@ func TestRemainingWait(t *testing.T) {
 }
 
 func TestQueueSnapshot(t *testing.T) {
-	c := Coordinator{}
+	c := Coordinator{policy: scheduler.Concurrency{}}
 	c.delays.init()
 	c.profile.Pools = map[string]config.Pool{"old": {Capacity: 1}, "new": {Capacity: 1}}
 	c.delays.holders["one"] = &reservation{pool: "old", task: "owner", root: "internal-root", cleanup: true}
@@ -133,5 +133,47 @@ func TestQueueSnapshot(t *testing.T) {
 	if next.WorkspaceID != q.WorkspaceID || next.Estimate != nil || next.Holders != nil ||
 		!slices.Equal(next.Reasons, []string{"pool_full"}) || len(q.Holders) != 2 {
 		t.Fatal("stale snapshot or repeated detail", next)
+	}
+}
+
+type fixedQuota scheduler.Decision[scheduler.Slot]
+
+func (d fixedQuota) Decide(string, scheduler.PoolSnapshot) scheduler.Decision[scheduler.Slot] {
+	return scheduler.Decision[scheduler.Slot](d)
+}
+
+func TestQuotaDecisionWithoutReservation(t *testing.T) {
+	// With no holders the built-in policy would start both commands.
+	c, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, d := range []fixedQuota{
+		{State: scheduler.Reject, Reason: "test_reject"},
+		{State: scheduler.Wait, Reason: "test_wait"},
+	} {
+		c.mu.Lock()
+		c.policy = d
+		c.mu.Unlock()
+		r, err := c.Submit(command(t, "/usr/bin/true"))
+		if err != nil || r.Reason != d.Reason {
+			t.Fatal(r, err)
+		}
+		j, err := c.Status(r.ID)
+		if err != nil || j.Started != nil || j.Reason == nil || *j.Reason != d.Reason {
+			t.Fatal(j, err)
+		}
+		if d.State == scheduler.Reject {
+			if j.State != job.Failed || j.Queue != nil {
+				t.Fatal(j)
+			}
+		} else if j.State != job.Queued || j.Queue == nil || j.Queue.Used != 0 ||
+			!slices.Equal(j.Queue.Reasons, []string{d.Reason}) {
+			t.Fatal(j)
+		}
+	}
+	if u, err := c.db.Usage(); err != nil || len(u.Pools)+len(u.Roots) != 0 {
+		t.Fatal(u, err)
 	}
 }

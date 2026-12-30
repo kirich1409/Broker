@@ -65,6 +65,7 @@ type Coordinator struct {
 	// processes, waiters and file copies run outside this critical section.
 	mu      sync.Mutex
 	profile config.Profile
+	policy  scheduler.QuotaPolicy
 	queue   []*pending
 	delays  waitHistory
 	active  map[string]context.CancelFunc
@@ -101,6 +102,7 @@ func open(dir string, ram *memorybudget.Config, observe func(<-chan struct{}, fu
 		return nil, err
 	}
 	c := &Coordinator{forecastBudget: 25 * time.Millisecond, dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
+	c.policy = scheduler.Concurrency{}
 	c.ramRetry = make(chan struct{}, 1)
 	c.experimentalRAM = ram != nil
 	c.delays.init()
@@ -336,6 +338,10 @@ func (c *Coordinator) forecast(p *pending, blocked string, usage scheduler.Usage
 	c.db.Forecast(ctx, p.id, blocked, p.workspace, p.request, other, missing)
 }
 
+func (c *Coordinator) poolSnapshot(pool string, usage scheduler.Usage) scheduler.PoolSnapshot {
+	return scheduler.PoolSnapshot{Used: usage.Pools[pool], Capacity: c.profile.Pools[pool].Capacity}
+}
+
 func (c *Coordinator) scheduleLocked() error {
 	c.notifyLocked()
 	if c.closing || len(c.queue) == 0 {
@@ -366,10 +372,25 @@ func (c *Coordinator) scheduleLocked() error {
 				continue
 			}
 		}
-		limit := c.profile.Pools[p.claim.Pool].Capacity
-		reason := usage.Blocked(p.claim, limit)
-		if reason == "" {
+		pool := c.poolSnapshot(p.claim.Pool, usage)
+		decision := c.policy.Decide(p.claim.Pool, pool)
+		var reason string
+		switch {
+		case usage.WorkspaceBusy(p.claim.Root):
+			reason = "workspace_busy"
+		case decision.State == scheduler.Reject:
+			if err := c.finishQueued(p, job.Failed, decision.Reason); err != nil {
+				return err
+			}
+			c.remove(i)
+			continue
+		case decision.State == scheduler.Wait && decision.Reason != "":
+			reason = decision.Reason
+		case decision.State == scheduler.Admit && decision.Grant.Pool == p.claim.Pool &&
+			decision.Grant.Capacity == pool.Capacity:
 			reason = c.guardView.Load().Blocker()
+		default:
+			return errors.New("invalid slot decision")
 		}
 		if reason != "" {
 			if reason != p.reason {
@@ -391,7 +412,7 @@ func (c *Coordinator) scheduleLocked() error {
 			}
 		} else {
 			ctx, cancel := context.WithCancelCause(context.Background())
-			d, e := c.claim(p, &req, limit, cancel)
+			d, e := c.claim(p, &req, decision.Grant.Capacity, cancel)
 			if e != nil || d.State != "start" {
 				cancel(e)
 				if errors.Is(e, job.ErrLease) {
