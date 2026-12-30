@@ -2,6 +2,53 @@
 // memory and CPU never change the concurrency policy.
 package scheduler
 
+// Policy evaluates a request without changing its inputs or making reservations.
+// The coordinator owns the queue, workspace exclusion and commit.
+type Policy[Request, Snapshot, Grant any] interface {
+	Decide(request Request, snapshot Snapshot) Decision[Grant]
+}
+
+type State uint8
+
+const (
+	Admit State = iota + 1
+	Wait
+	Reject
+)
+
+type Decision[Grant any] struct {
+	State  State
+	Reason string
+	Grant  Grant // only on Admit
+}
+
+// Each command requests one slot by pool name. No measurements are needed.
+type QuotaPolicy = Policy[string, PoolSnapshot, Slot]
+
+type PoolSnapshot struct {
+	Used, Capacity int
+}
+
+// Slot carries the limit the store must recheck when reserving this pool.
+type Slot struct {
+	Pool     string
+	Capacity int
+}
+
+type Concurrency struct{}
+
+func (Concurrency) Decide(pool string, s PoolSnapshot) Decision[Slot] {
+	if pool == "" || s.Capacity < 1 {
+		return Decision[Slot]{State: Reject, Reason: "invalid_pool"}
+	}
+	if s.Used >= s.Capacity {
+		// Retry after a release or capacity change, even after a reduction
+		// that leaves more reservations than the new limit.
+		return Decision[Slot]{State: Wait, Reason: "pool_full"}
+	}
+	return Decision[Slot]{State: Admit, Grant: Slot{Pool: pool, Capacity: s.Capacity}}
+}
+
 type Claim struct {
 	Pool string
 	Root string // empty except for exclusive builds
@@ -21,14 +68,6 @@ func (u Usage) Hold(c Claim) {
 	}
 }
 
-// Call in arrival order, recording each complete grant before examining the
-// next claim. A blocked request cannot consume part of its reservation.
-func (u Usage) Blocked(c Claim, capacity int) string {
-	if c.Root != "" && u.Roots[c.Root] {
-		return "workspace_busy"
-	}
-	if u.Pools[c.Pool] >= capacity {
-		return "pool_full"
-	}
-	return ""
+func (u Usage) WorkspaceBusy(root string) bool {
+	return root != "" && u.Roots[root]
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"resourcebroker/internal/job"
+	"resourcebroker/internal/scheduler"
 )
 
 // This projection follows committed reservations. Admission still uses the
@@ -95,29 +96,27 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	used, roots := map[string]int{}, map[string]bool{}
+	usage := scheduler.Empty()
 	for _, h := range c.delays.holders {
-		used[h.pool]++
-		if h.root != "" {
-			roots[h.root] = true
-		}
+		usage.Hold(scheduler.Claim{Pool: h.pool, Root: h.root})
 	}
 	positions, ahead := map[string]int{}, map[string]bool{}
 	for i, p := range c.queue {
 		pool, root := p.claim.Pool, p.claim.Root
 		positions[pool]++
 		if j := wanted[p.id]; j != nil {
-			q := &job.QueueInfo{Position: i + 1, PoolPosition: positions[pool], Used: used[pool],
-				Capacity: c.profile.Pools[pool].Capacity, ElapsedMS: max(0, now.UnixMilli()-j.Accepted),
+			snapshot := c.poolSnapshot(pool, usage)
+			q := &job.QueueInfo{Position: i + 1, PoolPosition: positions[pool], Used: snapshot.Used,
+				Capacity: snapshot.Capacity, ElapsedMS: max(0, now.UnixMilli()-j.Accepted),
 				Reasons: []string{}}
 			if root != "" {
 				q.WorkspaceID = c.delays.workspaceID(root)
 			}
-			if roots[root] {
+			if usage.WorkspaceBusy(root) {
 				q.Reasons = append(q.Reasons, "workspace_busy")
 			}
-			if q.Used >= q.Capacity {
-				q.Reasons = append(q.Reasons, "pool_full")
+			if d := c.policy.Decide(pool, snapshot); d.State != scheduler.Admit {
+				q.Reasons = append(q.Reasons, d.Reason)
 			}
 			guard := c.guardView.Load()
 			if reason := guard.Blocker(); reason != "" {
