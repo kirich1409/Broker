@@ -169,39 +169,86 @@ func TestRAMSubmitAgainstConfirm(t *testing.T) {
 	defer c.Close()
 	db := ramDB(t, dir)
 	q := offerRAM(t, c, "left")
-	r := command(t, "/bin/sh", "-c", "while [ ! -e ready ]; do /bin/sleep .05; done")
+	// Both slots and both roots are available. The shared RAM balance
+	// permits exactly one of the two commands or the preparation.
+	var requests [2]job.SubmitRequest
+	var receipts [2]job.Receipt
+	var errs [2]error
+	var grant leases.Grant
+	var leaseErr error
 	var wg sync.WaitGroup
-	var a job.Receipt
-	var b leases.Grant
-	var ea, eb error
-	wg.Go(func() { a, ea = c.Submit(r) })
-	wg.Go(func() { b, eb = c.Leases.Confirm(q.ID) })
+	start := make(chan struct{})
+	for i := range requests {
+		requests[i] = command(t, "/bin/sh", "-c", "while [ ! -e ready ]; do /bin/sleep .05; done")
+		wg.Go(func() {
+			<-start
+			receipts[i], errs[i] = c.Submit(requests[i])
+		})
+	}
+	wg.Go(func() {
+		<-start
+		grant, leaseErr = c.Leases.Confirm(q.ID)
+	})
+	close(start)
 	wg.Wait()
-	if ea != nil || eb != nil || (a.State == job.Starting) == (b.State == "granted") {
-		t.Fatal(a, b.Status, ea, eb)
+	if leaseErr != nil || (grant.State != "granted" && (grant.State != "offered" || grant.Reason != "ram_low_headroom")) {
+		t.Fatal(grant.Status, leaseErr)
+	}
+	winner := -1
+	for i, r := range receipts {
+		if errs[i] != nil || (r.State != job.Starting && r.State != job.Queued) {
+			t.Fatal(r, errs[i])
+		}
+		if r.State == job.Starting {
+			if winner != -1 || grant.State == "granted" {
+				t.Fatal("two admissions", receipts, grant.Status)
+			}
+			winner = i
+		}
+	}
+	if winner == -1 && grant.State != "granted" {
+		t.Fatal("no admission", receipts, grant.Status)
 	}
 	countRAM(t, db, 1)
-	if a.State == job.Queued {
-		j, e := c.Status(a.ID)
-		if e != nil || j.Queue == nil || j.Queue.Estimate.Reason != "ram_pending" || j.Queue.Position != 1 || len(j.Queue.Reasons) != 1 || j.Queue.Reasons[0] != "ram_low_headroom" {
+	positions := map[int]bool{}
+	for i, r := range receipts {
+		replay, err := c.Submit(requests[i])
+		if err != nil || !replay.Replayed || replay.ID != r.ID {
+			t.Fatal(replay, err)
+		}
+		if i == winner {
+			continue
+		}
+		j, e := c.Status(r.ID)
+		if e != nil || j.Queue == nil || j.Queue.Estimate == nil || j.Queue.Estimate.Reason != "ram_pending" || len(j.Queue.Reasons) != 1 || j.Queue.Reasons[0] != "ram_low_headroom" {
 			t.Fatal(j.Queue, e)
 		}
-		if _, e = c.Cancel(a.ID); e != nil {
-			t.Fatal(e)
+		positions[j.Queue.Position] = true
+	}
+	if !positions[1] || winner == -1 && !positions[2] {
+		t.Fatal(positions)
+	}
+	for i, r := range receipts {
+		if i != winner {
+			if j, e := c.Cancel(r.ID); e != nil || j.State != job.Cancelled || j.Started != nil {
+				t.Fatal(j, e)
+			}
 		}
-	} else {
-		if b.State != "offered" || b.Reason != "ram_low_headroom" {
-			t.Fatal(b.Status)
-		}
-		if err := os.WriteFile(filepath.Join(r.Root, "ready"), nil, 0600); err != nil {
+	}
+	countRAM(t, db, 1)
+	if winner != -1 {
+		if err := os.WriteFile(filepath.Join(requests[winner].Root, "ready"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if j, e := c.Wait(t.Context(), a.ID, 5*time.Second); e != nil || j.State != job.Succeeded {
+		if j, e := c.Wait(t.Context(), receipts[winner].ID, 5*time.Second); e != nil || j.State != job.Succeeded {
 			t.Fatal(j, e)
 		}
 		if g, e := c.Leases.Confirm(q.ID); e != nil || g.State != "granted" {
 			t.Fatal(g.Status, e)
 		}
+	}
+	if g, e := c.Leases.Confirm(q.ID); e != nil || g.State != "granted" || g.LeaseID != "" {
+		t.Fatal(g.Status, e)
 	}
 	countRAM(t, db, 1)
 }

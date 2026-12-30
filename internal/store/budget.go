@@ -19,6 +19,7 @@ const experimentVersion = 31008
 type budgetStore struct {
 	mu   sync.Mutex
 	lock *os.File
+	now  func() time.Time
 	*mb.Reader
 }
 
@@ -115,38 +116,37 @@ func (s *Store) admit(p mb.Probe, deadline time.Time, commit func(*sql.Tx) error
 	b := s.budget
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	var d mb.Decision
 	var err error
 	p.Active, err = s.activeBudget()
 	if err != nil {
-		return d, err
+		return mb.Decision{}, err
 	}
 	f := b.Sample(p)
 	tx, err := s.db.Begin()
 	if err != nil {
-		return d, err
+		return mb.Decision{}, err
 	}
 	defer tx.Rollback()
 	var history mb.Checkpoint
 	if err = tx.QueryRow("SELECT last,counted,streak,paused FROM ram_host WHERE node=?", b.Node).Scan(&history.Last, &history.Counted, &history.Streak, &history.Paused); err != nil {
-		return d, err
+		return mb.Decision{}, err
 	}
-	u := mb.Evaluate(b.Config, p, f, history, time.Now().UnixMilli())
+	u := mb.Evaluate(b.Config, p, f, history, b.now().UnixMilli())
 	if _, err = tx.Exec("UPDATE ram_host SET last=?,counted=?,streak=?,paused=?", u.Last, u.Counted, u.Streak, u.Paused); err != nil {
-		return d, err
+		return mb.Decision{}, err
 	}
 	for _, k := range u.Stop {
 		if _, err = tx.Exec(`INSERT INTO ram_reservations(kind,run,peak_bytes,started_ms,stopped_ms)
  VALUES(?,?,0,?,?) ON CONFLICT(kind,run) DO UPDATE SET stopped_ms=excluded.stopped_ms WHERE stopped_ms IS NULL`, k.Kind, k.Run, f.At, f.At); err != nil {
-			return d, err
+			return mb.Decision{}, err
 		}
 	}
 	for _, e := range u.Observe {
 		if _, err = writeConsumer(tx, e); err != nil {
-			return d, err
+			return mb.Decision{}, err
 		}
 	}
-	d = u.Decision
+	d := u.Decision
 	if d.State == "start" {
 		// A previously stopped key cannot be reactivated. Check the entire
 		// set before inserting even one proposed reservation.
@@ -156,7 +156,7 @@ func (s *Store) admit(p mb.Probe, deadline time.Time, commit func(*sql.Tx) error
 			}
 			var retired bool
 			if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM ram_reservations WHERE kind=? AND run=? AND stopped_ms IS NOT NULL)", c.Kind, c.Run).Scan(&retired); err != nil {
-				return d, err
+				return mb.Decision{}, err
 			}
 			if retired {
 				d = mb.Decision{State: "rejected", Reason: "lifetime_conflict"}
@@ -165,29 +165,46 @@ func (s *Store) admit(p mb.Probe, deadline time.Time, commit func(*sql.Tx) error
 		}
 	}
 	if d.State == "start" {
+		// If the decision expires during the writes, keep only the independent
+		// observations above. A storage error still rolls everything back.
+		if _, err = tx.Exec("SAVEPOINT proposal"); err != nil {
+			return mb.Decision{}, err
+		}
 		for _, c := range u.Reserve {
 			ok, e := writeConsumer(tx, c)
 			if e != nil {
-				return d, e
+				return mb.Decision{}, e
 			}
 			if !ok {
-				return d, job.ErrConflict
+				return mb.Decision{}, job.ErrConflict
 			}
 		}
 		for _, r := range p.Resources {
 			k := f.Bindings[r.Generation]
 			if _, err = tx.Exec("INSERT INTO ram_bindings(generation,node,run) VALUES(?,?,?)", r.Generation, k.Node, k.Run); err != nil {
-				return d, err
+				return mb.Decision{}, err
 			}
 		}
 		if err = commit(tx); err != nil {
-			return d, err
+			return mb.Decision{}, err
 		}
 	}
-	if !time.Now().Before(deadline) {
-		return mb.Decision{State: "unavailable", Reason: "timeout"}, nil
+	now := b.now()
+	expired := !now.Before(deadline)
+	if d.State == "start" && (expired || len(u.Reserve) > 0 && !f.Fresh(now.UnixMilli())) {
+		if _, err = tx.Exec("ROLLBACK TO proposal"); err != nil {
+			return mb.Decision{}, err
+		}
+		// The queue timer or the next explicit Confirm obtains a new frame.
+		d = mb.Decision{State: "wait", Reason: "host_unknown"}
 	}
-	return d, tx.Commit()
+	if expired {
+		d = mb.Decision{State: "unavailable", Reason: "timeout"}
+	}
+	if err = tx.Commit(); err != nil {
+		return mb.Decision{}, err
+	}
+	return d, nil
 }
 
 func writeConsumer(tx *sql.Tx, c mb.Consumer) (bool, error) {
