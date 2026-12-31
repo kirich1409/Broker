@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 
+	"resourcebroker/internal/disk"
 	"resourcebroker/internal/host"
 )
 
@@ -88,6 +89,7 @@ type Artifact struct {
 }
 
 type Job struct {
+	Disk           *disk.Wait      `json:"disk-wait,omitempty"`
 	Guard          *host.GuardView `json:"pressure-guard,omitempty"`
 	Queue          *QueueInfo      `json:"queue,omitempty"`
 	Shadow         *MemoryShadow   `json:"memory-shadow,omitempty"`

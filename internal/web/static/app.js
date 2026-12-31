@@ -41,6 +41,8 @@ const reasons = {
   prepare_timeout:'Истекло время подготовки', storage_failure:'Сбой хранилища',
   reconciliation_failed:'Не удалось подтвердить аренду после перезапуска', unknown:'Причина неизвестна',
   workspace_busy:'Рабочий каталог занят', pool_full:'Все слоты пула заняты',
+  disk_low:'Недостаточно места',disk_unavailable:'Не удалось измерить свободное место',disk_recovering:'Проверяем восстановление запаса',
+  storage_unavailable:'Не удалось сохранить данные заявки',
   memory_pressure:'Критическое давление памяти', swap_activity:'Интенсивный обмен со swap',
   device_unavailable:'Ожидание устройства', workspace_changed:'Поменялся каталог запуска',
   execution_timeout:'Истекло время выполнения', nonzero_exit:'Ненулевой код завершения',
@@ -72,6 +74,12 @@ function elapsed(ms) {
 }
 const size = n => n==null ? '—' : n>=1073741824 ? num(n/1073741824)+' ГиБ' :
   (n>=1048576 ? num(n/1048576)+' МиБ' : (n>=1024?num(n/1024)+' КиБ':n+' Б'))
+function diskWait(item) {
+  const d=item['disk-wait']
+  if(!d)return ''
+  const role={workspace:'Рабочий каталог',state:'Состояние брокера',artifacts:'Артефакты',provider:'Данные провайдера'}
+  return `<small>${esc(role[d.volume])} · свободно ${esc(size(d['available-bytes']))}, минимум ${esc(size(d['minimum-bytes']))}. Замеры подряд не ниже минимума — ${esc(d['good-samples'])} из ${esc(d['required-samples'])}, интервал от ${esc(elapsed(d['interval-ms']))}.</small>`
+}
 function badge(state) {
   const tone = ['succeeded','free','granted','released'].includes(state) ? 'good' :
     ['queued','offered','preparing','releasing'].includes(state) ? 'warn' :
@@ -232,7 +240,7 @@ function jobTable(jobs,compact=false) {
       return `<tr data-id="${esc(j['job-id'])}"><td><button class="name plain" data-job="${esc(j['job-id'])}">${esc(j['task-id']||j.tool)}</button>
         <small class="mono">${esc(j['job-id'].slice(0,12))}</small></td>
         <td>${badge(j.state)}${j.queue?` <span class="place">№ ${j.queue.position}</span>`:''}
-          ${details.map(text=>`<small>${esc(text)}</small>`).join('')}</td>
+          ${details.map(text=>`<small>${esc(text)}</small>`).join('')}${diskWait(j)}</td>
         <td class="optional" data-label="Класс и пул"><span class="tag">${esc(j.workload)}</span>${compact?'':`<small>${esc(j.pool)}</small>`}</td>
         ${compact?'':`<td data-label="Принята">${stamp(j['accepted-at-ms'])}</td><td data-label="Ожидание">${elapsed(wait)}</td>`}
         <td data-label="Выполнение" data-since="${since}">${elapsed(compact&&j.state==='queued'?wait:duration)}</td>
@@ -281,7 +289,7 @@ function providers(s) {
     <div class="sub">${[r.type,...(r.tags||[])].filter(Boolean).map(esc).join(' · ')||'Провайдер'}</div></div>${badge(r.state)}</div>`)
   const requests=s.requests.map(r=>`<div class="resource">
     ${symbol('clock')}<div><button class="name plain" data-lease="${esc(r['acquire-id'])}">${esc(r['task-id']||r['acquire-id'].slice(0,12))}</button>
-    <div class="sub">${r['in-use']?'Используется командой':r['expires-at']&&r.state==='granted'?'До '+clock(r['expires-at']):r['confirm-by']?'Подтвердить до '+clock(r['confirm-by']):esc(reason(r.reason))}</div></div>
+    <div class="sub">${r['in-use']?'Используется командой':r['expires-at']&&r.state==='granted'?'До '+clock(r['expires-at']):r['confirm-by']?'Подтвердить до '+clock(r['confirm-by']):esc(reason(r.reason))}${diskWait(r)}</div></div>
     ${badge(r.state)}</div>`)
   const body=resources.length?`<div class="card-body">${resources.join('')}</div>`:
     empty('link','Нет подключённых провайдеров','Укажите драйверы в <code>broker.toml</code>.')
@@ -420,7 +428,7 @@ async function leaseReport(q){
       return `<tr data-lease="${esc(id)}">
         <td><button class="name plain" data-lease="${esc(id)}">${esc(l['task-id']||id.slice(0,12))}</button>
           <small class="mono">${esc(l['task-id']?id.slice(0,12):id.slice(12))}</small></td>
-        <td>${badge(l.state)}${l.reason?`<small>${esc(reason(l.reason))}</small>`:''}</td>
+        <td>${badge(l.state)}${l.reason?`<small>${esc(reason(l.reason))}</small>`:''}${diskWait(l)}</td>
         <td data-label="Поступила">${stamp(l['accepted-at-ms'])}${!l.events?'<small>Без событий</small>':''}</td>
         <td data-label="Ожидание">${elapsed(l['wait-ms'])}</td><td data-label="Резерв">${elapsed(l['reserved-ms'])}</td>
         <td data-label="После выдачи">${elapsed(l['lease-ms'])}</td><td data-label="Очистка">${elapsed(l['cleanup-ms'])}</td>
@@ -449,7 +457,7 @@ async function leaseDetail(id,version){
   const l=p.lease
   const fields=[
     ['ID аренды',`<code>${esc(id)}</code>`],['Общая задача',esc(l['task-id']||'—')],
-    ['Статус',badge(l.state)],['Причина',esc(reason(l.reason)||'—')],['Поступила',stamp(l['accepted-at-ms'])],
+    ['Статус',badge(l.state)],['Причина',esc(reason(l.reason)||'—')+diskWait(l)],['Поступила',stamp(l['accepted-at-ms'])],
     ['Всего в очереди',elapsed(l['wait-ms'])],['Весь резерв',elapsed(l['reserved-ms'])],
     ['После выдачи',elapsed(l['lease-ms'])],['Очистка',elapsed(l['cleanup-ms'])]
   ]
@@ -605,7 +613,7 @@ function queueDetail(j) {
   const fields=[
     ['Общая очередь',`№ ${q.position} · прошло ${elapsed(q['elapsed-ms'])}`],
     [`Пул ${j.pool}`,`№ ${q['pool-position']} · занято ${q.used} из ${q.capacity}`],
-    ['Причины',q.reasons.map(x=>esc(reason(x))).join('<br>')]
+    ['Причины',q.reasons.map(x=>esc(reason(x))).join('<br>')+diskWait(j)]
   ]
   if(q['workspace-id'])fields.push(['ID рабочего дерева',`<code>${esc(q['workspace-id'])}</code>`])
   return `<section class="stack" id="queue-detail">

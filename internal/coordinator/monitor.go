@@ -223,9 +223,24 @@ func (c *Coordinator) applyLocked(next config.Profile, preview, save bool) (Sett
 }
 
 func (c *Coordinator) LeaseHistory(ctx context.Context, f store.LeaseFilter) (store.LeasePage, error) {
-	return c.db.LeaseHistory(ctx, f)
+	page, err := c.db.LeaseHistory(ctx, f)
+	for i := range page.Leases {
+		c.addDiskWait(&page.Leases[i])
+	}
+	return page, err
 }
 
 func (c *Coordinator) LeaseEvents(ctx context.Context, f store.TimelineFilter) (store.LeaseTimeline, error) {
-	return c.db.LeaseEvents(ctx, f)
+	timeline, err := c.db.LeaseEvents(ctx, f)
+	c.addDiskWait(&timeline.Lease)
+	return timeline, err
+}
+
+func (c *Coordinator) addDiskWait(l *store.LeaseSummary) {
+	if l.State == "queued" {
+		if s, err := c.Leases.Status(l.Acquire); err == nil && s.Disk != nil {
+			l.Disk = s.Disk
+			l.Reason = s.Disk.Reason
+		}
+	}
 }

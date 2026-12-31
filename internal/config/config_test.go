@@ -114,3 +114,18 @@ func TestGuardSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestDiskMinimum(t *testing.T) {
+	c, err := Read(t.TempDir())
+	if err != nil || c.Admission.DiskMinimum != 64<<20 {
+		t.Fatal(c.Admission, err)
+	}
+	c.Admission.DiskMinimum = 16 << 20
+	if err = c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.Admission.DiskMinimum--
+	if c.Validate() == nil {
+		t.Fatal("minimum below SQLite reserve")
+	}
+}

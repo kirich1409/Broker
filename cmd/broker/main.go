@@ -359,6 +359,13 @@ Use the installed CLI to keep provider paths stable.`)
 			fmt.Print(" ", *j.Reason)
 		}
 		fmt.Println()
+		if w := j.Disk; w != nil {
+			available := "unknown"
+			if w.Available != nil {
+				available = fmt.Sprint(*w.Available)
+			}
+			fmt.Printf("disk-wait volume=%s available-bytes=%s minimum-bytes=%d good-samples=%d/%d interval-ms=%d\n", w.Volume, available, w.Minimum, w.Good, w.Required, w.IntervalMS)
+		}
 		if g := j.Guard; g != nil {
 			fmt.Printf("pressure-guard state=%s degraded=%t", g.State, g.Degraded)
 			if g.Reason != "" {

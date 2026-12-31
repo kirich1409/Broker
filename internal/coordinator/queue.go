@@ -118,6 +118,10 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 			if d := c.policy.Decide(pool, snapshot); d.State != scheduler.Admit {
 				q.Reasons = append(q.Reasons, d.Reason)
 			}
+			if p.diskWait != nil {
+				j.Disk = p.diskWait
+				q.Reasons = append(q.Reasons, p.diskWait.Reason)
+			}
 			guard := c.guardView.Load()
 			if reason := guard.Blocker(); reason != "" {
 				q.Reasons = append(q.Reasons, reason)
@@ -138,7 +142,9 @@ func (c *Coordinator) explainQueue(jobs []job.Job, detail bool) {
 				if guard.Blocker() != "" {
 					q.Estimate = &job.WaitEstimate{Status: "insufficient", Reason: guard.Reason}
 				}
-				if !p.ramBy.IsZero() {
+				if j.Disk != nil {
+					q.Estimate = &job.WaitEstimate{Status: "insufficient", Reason: j.Disk.Reason}
+				} else if !p.ramBy.IsZero() {
 					q.Estimate = &job.WaitEstimate{Status: "insufficient", Reason: "ram_pending"}
 				}
 			}

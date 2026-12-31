@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"path/filepath"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ import (
 )
 
 type pending struct {
+	diskWait                 *disk.Wait
 	ramBy                    time.Time
 	memory                   bool
 	unpin                    func()
@@ -41,6 +43,8 @@ type cleanup struct {
 }
 
 type Coordinator struct {
+	space           *disk.Guard
+	diskRetry       chan struct{}
 	ramRetry        chan struct{}
 	experimentalRAM bool
 	forecastBudget  time.Duration
@@ -102,6 +106,8 @@ func open(dir string, ram *memorybudget.Config, observe func(<-chan struct{}, fu
 		return nil, err
 	}
 	c := &Coordinator{forecastBudget: 25 * time.Millisecond, dir: dir, cleanup: map[string]cleanup{}, retry: make(chan struct{}, 1), started: time.Now(), revision: time.Now().UnixMicro(), db: db, profile: cfg, active: map[string]context.CancelFunc{}, changed: make(chan struct{}), stopped: make(chan struct{}), waiters: make(chan struct{}, 12)}
+	c.space = disk.NewGuard()
+	c.diskRetry = make(chan struct{}, 1)
 	c.policy = scheduler.Concurrency{}
 	c.ramRetry = make(chan struct{}, 1)
 	c.experimentalRAM = ram != nil
@@ -110,7 +116,7 @@ func open(dir string, ram *memorybudget.Config, observe func(<-chan struct{}, fu
 		c.vault, err = artifacts.Open(dir, db, cfg.Artifacts.QuotaBytes)
 	}
 	if err == nil {
-		c.Leases, err = leases.Open(dir, cfg, db)
+		c.Leases, err = leases.Open(dir, cfg, db, c.space)
 	}
 	if err != nil {
 		db.Close()
@@ -151,6 +157,7 @@ func (c *Coordinator) recover() error {
 func (c *Coordinator) maintenance() {
 	defer c.work.Done()
 	var observations store.MemoryCursor
+	var diskTick <-chan time.Time
 	var ramTick <-chan time.Time
 	timer := time.NewTicker(time.Minute)
 	defer timer.Stop()
@@ -165,6 +172,18 @@ func (c *Coordinator) maintenance() {
 			case <-time.After(time.Second):
 			}
 			c.retryCleanup()
+		case <-c.diskRetry:
+			if diskTick == nil {
+				diskTick = time.After(disk.Interval)
+			}
+		case <-diskTick:
+			diskTick = nil
+			c.mu.Lock()
+			if err := c.scheduleLocked(); err != nil {
+				log.Printf("disk admission: %v", err)
+				diskTick = time.After(disk.Interval)
+			}
+			c.mu.Unlock()
 		case <-c.ramRetry:
 			if ramTick == nil {
 				ramTick = time.After(250 * time.Millisecond)
@@ -287,7 +306,7 @@ func (c *Coordinator) Submit(req job.SubmitRequest) (job.Receipt, error) {
 	if len(c.queue) >= c.profile.Admission.QueueLimit || c.queueBytes+req.Footprint() > 4<<20 {
 		return r, job.ErrQueueFull
 	}
-	if err := disk.Check(c.dir, 0); err != nil {
+	if err := disk.CheckQueue(c.dir); err != nil {
 		return r, err
 	}
 	resolved, ids, err := req.Resolve()
@@ -392,6 +411,31 @@ func (c *Coordinator) scheduleLocked() error {
 		default:
 			return errors.New("invalid slot decision")
 		}
+		p.diskWait = nil
+		var req job.SubmitRequest
+		if reason == "" {
+			var ids job.Workspace
+			req, ids, err = p.request.Resolve()
+			if err != nil || ids != p.workspace {
+				if err := c.finishQueued(p, job.Failed, "workspace_changed"); err != nil {
+					return err
+				}
+				c.remove(i)
+				continue
+			}
+			targets := []disk.Target{{Role: "state", Path: c.dir}, {Role: "workspace", Path: req.CWD}}
+			if len(req.Artifacts) > 0 {
+				targets = append(targets, disk.Target{Role: "artifacts", Path: filepath.Join(c.dir, "artifacts")})
+			}
+			p.diskWait = c.space.Check(c.profile.Admission.DiskMinimum, targets...)
+			if p.diskWait != nil {
+				reason = p.diskWait.Reason
+				select {
+				case c.diskRetry <- struct{}{}:
+				default:
+				}
+			}
+		}
 		if reason != "" {
 			if reason != p.reason {
 				if err := c.db.Waiting(p.id, reason); err != nil {
@@ -405,52 +449,45 @@ func (c *Coordinator) scheduleLocked() error {
 			i++
 			continue
 		}
-		req, ids, err := p.request.Resolve()
-		if err != nil || ids != p.workspace {
-			if err := c.finishQueued(p, job.Failed, "workspace_changed"); err != nil {
-				return err
-			}
-		} else {
-			ctx, cancel := context.WithCancelCause(context.Background())
-			d, e := c.claim(p, &req, decision.Grant.Capacity, cancel)
-			if e != nil || d.State != "start" {
-				cancel(e)
-				if errors.Is(e, job.ErrLease) {
-					if e = c.finishQueued(p, job.Failed, "lease_inactive"); e != nil {
-						return e
-					}
-					c.remove(i)
-					continue
-				}
-				if e != nil {
-					return e
-				}
-				reason := "ram_" + d.Reason
-				if d.State == "wait" {
-					c.retryRAM()
-					if reason != p.reason {
-						if err := c.db.Waiting(p.id, reason); err != nil {
-							return err
-						}
-						p.reason = reason
-					}
-					i++
-					continue
-				}
-				if e = c.finishQueued(p, job.Failed, reason); e != nil {
+		ctx, cancel := context.WithCancelCause(context.Background())
+		d, e := c.claim(p, &req, decision.Grant.Capacity, cancel)
+		if e != nil || d.State != "start" {
+			cancel(e)
+			if errors.Is(e, job.ErrLease) {
+				if e = c.finishQueued(p, job.Failed, "lease_inactive"); e != nil {
 					return e
 				}
 				c.remove(i)
 				continue
 			}
-			c.delays.hold(p)
-			p.memory = c.profile.Telemetry.Memory
-			c.forecast(p, "", usage)
-			usage.Hold(p.claim)
-			c.active[p.id] = func() { cancel(context.Canceled) }
-			c.work.Add(1)
-			go c.run(ctx, p, req)
+			if e != nil {
+				return e
+			}
+			reason := "ram_" + d.Reason
+			if d.State == "wait" {
+				c.retryRAM()
+				if reason != p.reason {
+					if err := c.db.Waiting(p.id, reason); err != nil {
+						return err
+					}
+					p.reason = reason
+				}
+				i++
+				continue
+			}
+			if e = c.finishQueued(p, job.Failed, reason); e != nil {
+				return e
+			}
+			c.remove(i)
+			continue
 		}
+		c.delays.hold(p)
+		p.memory = c.profile.Telemetry.Memory
+		c.forecast(p, "", usage)
+		usage.Hold(p.claim)
+		c.active[p.id] = func() { cancel(context.Canceled) }
+		c.work.Add(1)
+		go c.run(ctx, p, req)
 		c.remove(i)
 	}
 	return nil

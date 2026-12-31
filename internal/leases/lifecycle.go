@@ -52,11 +52,14 @@ func (m *Manager) prepareOne(ctx context.Context, a Assignment, readyOnly bool) 
 					break
 				}
 				if item.ID == a.ID && item.Instance == a.Instance && (item.State == "free" || item.State == "cold") {
-					if !a.Cold && item.State == "cold" {
+					if item.State == "cold" {
 						// A retry cannot turn a ready-only admission into
 						// a cold start, including a pause since admission.
 						m.mu.Lock()
-						paused := m.guard.Blocker() != ""
+						cold := a
+						cold.Cold = true
+						wait, _ := m.checkSpace([]Assignment{cold})
+						paused := m.guard.Blocker() != "" || wait != nil
 						m.mu.Unlock()
 						if readyOnly || paused {
 							break
@@ -100,7 +103,7 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 		m.mu.Unlock()
 		return Grant{Status: st}, nil
 	}
-	if q.State == "queued" && (q.Reason == "memory_pressure" || q.Reason == "swap_activity") {
+	if q.State == "queued" && (q.diskWait != nil || q.Reason == "memory_pressure" || q.Reason == "swap_activity") {
 		defer m.mu.Unlock()
 		return Grant{Status: m.status(q.Status)}, nil
 	}
@@ -108,7 +111,13 @@ func (m *Manager) Confirm(id string) (Grant, error) {
 		m.mu.Unlock()
 		return Grant{}, job.ErrUnavailable
 	}
-	if reason := m.guard.Blocker(); reason != "" && slices.ContainsFunc(q.Held, m.needsStart) {
+	reason := m.guard.Blocker()
+	if reason == "" {
+		if wait, _ := m.checkSpace(q.Held); wait != nil {
+			reason = wait.Reason
+		}
+	}
+	if reason != "" && slices.ContainsFunc(q.Held, m.needsStart) {
 		defer m.mu.Unlock()
 		// No preparation has started. Release the whole matching in one
 		// transaction and keep the original position and acquire-id.
