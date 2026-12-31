@@ -52,6 +52,7 @@ class GateTests(unittest.TestCase):
                         DEVELOPER_ID_P12_BASE64=base64.b64encode(b"\x30fixture").decode(), ASC_KEY_BASE64=FAKE,
                         ASC_ISSUER_ID=JOB, ASC_KEY_ID=TEAM, PUBLISH="true", CANDIDATE_RUN="123")
         self.info = INFO
+        self.search = ["/Users/Example A/login.keychain-db", "/Library/Keychains/System.keychain"]
         self.certs = f"SHA-1 hash: {CERT}\n".encode()
         self.all_pairs = b"Matching identities\n"+PAIR+b"\nValid identities only\n"+PAIR+b"\n"
         self.trusted = PAIR+b"\n     1 valid identities found\n"
@@ -70,6 +71,14 @@ class GateTests(unittest.TestCase):
 
     def apple(self, *args, **kwargs):
         if args[0] == signing.SECURITY:
+            if args[1] == "list-keychains":
+                self.assertEqual(args[2:4], ("-d", "user"))
+                if len(args) > 4:
+                    self.assertEqual(args[4], "-s")
+                    self.search = list(args[5:])
+                return "".join(f'    "{p}"\n' for p in self.search).encode()
+            if args[1] == "create-keychain":
+                self.search.append(str(args[-1]))
             if args[1] == "find-certificate":
                 return self.certs
             if args[1] == "find-identity":
@@ -77,7 +86,17 @@ class GateTests(unittest.TestCase):
             return b""
         if args[0] == signing.CODESIGN:
             if "--sign" in args:
+                self.assertEqual(self.search[0], str(args[args.index("--keychain")+1]))
+                if "--dryrun" in args:
+                    self.assertIn("--timestamp=none", args)
+                    self.assertNotIn("--timestamp", args)
+                    self.assertEqual(args[-1].read_bytes(), Path("/usr/bin/true").read_bytes())
+                    self.assertEqual(args[-1].parent.stat().st_mode & 0o777, 0o700)
+                    if self.tamper:
+                        args[-1].write_bytes(b"changed")
+                    return b""
                 self.assertIn("--timestamp", args)
+                self.assertNotIn("--timestamp=none", args)
                 self.assertIn("runtime", args)
                 self.signed = args[-1]
                 self.signed.write_bytes(executable()+b"signed")
@@ -141,6 +160,7 @@ class GateTests(unittest.TestCase):
 
     def test_signed_bytes(self):
         self.unsigned()
+        self.env["CODESIGN_DRYRUN"] = "true"  # Never influences the real signing path.
         signing.main("sign", self.env)
         out = self.temp/"candidate"
         sha = r.digest((out/r.archive_name(TAG)).read_bytes())
@@ -180,9 +200,15 @@ class GateTests(unittest.TestCase):
     def test_diagnose_only_one_temporary_keychain(self):
         env = {k: v for k, v in self.env.items() if not k.startswith("ASC_")
                and k not in ("TAG", "RUNNER_TEMP", "GITHUB_OUTPUT")}
+        original = self.search.copy()
         signing.main("diagnose", env)
         calls = [c.args for c in self.tool.call_args_list]
         self.assertTrue(all(c[0] == signing.SECURITY for c in calls))
+        self.assertEqual(calls[0][1:], ("list-keychains", "-d", "user"))
+        self.assertEqual(calls[2][4:], ("-s", str(calls[1][-1]), *original))
+        self.assertEqual(calls[-3][4:], ("-s", *original))
+        self.assertEqual(self.search, original)
+        calls = [c for c in calls if c[1] != "list-keychains"]
         self.assertEqual([c[1] for c in calls], [
             "create-keychain", "unlock-keychain", "import", "find-certificate",
             "find-identity", "set-key-partition-list", "find-identity", "delete-keychain"])
@@ -196,6 +222,87 @@ class GateTests(unittest.TestCase):
         self.gh.assert_not_called()
         self.assertFalse(list(self.temp.iterdir()))
 
+    def test_explicit_dry_run(self):
+        self.search = []
+        signing.main("diagnose", dict(self.env, CODESIGN_DRYRUN="false"))
+        self.assertFalse(any(c.args[0] == signing.CODESIGN for c in self.tool.call_args_list))
+        self.tool.reset_mock()
+        for changed in (False, True):
+            self.tamper = changed
+            env = dict(self.env, CODESIGN_DRYRUN="true")
+            if changed:
+                with self.assertRaises(ValueError):
+                    signing.main("diagnose", env)
+                self.log.assert_called_with("FAILED dryrun_changed", flush=True)
+            else:
+                signing.main("diagnose", env)
+                self.log.assert_called_with("Developer ID dry run passed", flush=True)
+            calls = [c.args for c in self.tool.call_args_list if c.args[0] != signing.SECURITY]
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][0], signing.CODESIGN)
+            self.assertIn("--dryrun", calls[0])
+            self.assertFalse(calls[0][-1].parent.exists())
+            self.assertEqual(self.search, [])
+            self.tool.reset_mock()
+        self.assertFalse(list(self.temp.iterdir()))
+
+    def test_search_list_errors(self):
+        for bad in (b'/unquoted\n', b' "/one" "/two"\n', b'"relative"\n', b'"/a\\b"\n',
+                    b'"/bad\x00"\n', b'"/ok"\ninvalid\n', b'\xff'):
+            self.tool.reset_mock()
+            self.tool.side_effect = lambda *args: bad
+            with self.assertRaises(ValueError):
+                signing.main("diagnose", self.env)
+            self.assertEqual(self.tool.call_count, 1)
+            self.log.assert_called_with("FAILED search_list_read", flush=True)
+        self.unsigned()
+        for restore in (False, True):
+            for silent in (False, True):
+                self.search = []
+                def fail(*args):
+                    if args[1] == "list-keychains" and "-s" in args and (len(args) == 5) == restore:
+                        if silent:
+                            self.search = ["/unexpected"]
+                            return b""
+                        raise OSError("private")
+                    return self.apple(*args)
+                self.tool.side_effect = fail
+                with self.assertRaises(ValueError):
+                    signing.main("sign", self.env)
+                label = "search_list_restore" if restore else "search_list_set"
+                self.log.assert_called_with("FAILED "+label, flush=True)
+                self.assertEqual(self.tool.call_args.args[1], "delete-keychain")
+                self.assertFalse((self.temp/"candidate").exists())
+                if restore:
+                    self.assertTrue(hasattr(self, "signed"))
+                    self.assertFalse(self.signed.exists())
+                    self.assertFalse(hasattr(self, "zip_hash"))
+
+    def test_codesign_failure_labels(self):
+        self.unsigned()
+        original = self.search.copy()
+        for code, text in [("chain", b"unable to build chain to self-signed root\nerrSecInternalComponent"),
+                           ("identity", b"The specified item could not be found in the keychain."),
+                           ("identity", b"no identity found"), ("access", b"User interaction is not allowed"),
+                           ("internal", b"errSecInternalComponent"), ("timestamp", b"timestamp service"),
+                           ("timeout", None), ("other", b"unexpected failure")]:
+            def fail(*args):
+                if args[0] == signing.CODESIGN:
+                    if text is None:
+                        raise signing.subprocess.TimeoutExpired(args, 120)
+                    raise signing.subprocess.CalledProcessError(1, args, stderr=text+b" private details")
+                return self.apple(*args)
+            self.tool.side_effect = fail
+            for action in ("diagnose", "sign"):
+                self.log.reset_mock()
+                with self.subTest(action=action, code=code), self.assertRaises(ValueError):
+                    signing.main(action, dict(self.env, CODESIGN_DRYRUN="true"))
+                self.log.assert_called_with("FAILED codesign_"+code, flush=True)
+                self.assertNotIn("private", str(self.log.call_args_list))
+                self.assertEqual(self.search, original)
+                self.assertEqual(self.tool.call_args.args[1], "delete-keychain")
+                self.assertFalse((self.temp/"candidate").exists())
+
     def test_diagnose_rejects_bad_inputs_before_import(self):
         for key in ("GITHUB_REF", "GITHUB_SHA", "GITHUB_REF_PROTECTED", "GITHUB_REPOSITORY",
                     "GITHUB_EVENT_NAME", "GITHUB_ACTIONS"):
@@ -203,6 +310,7 @@ class GateTests(unittest.TestCase):
                 signing.main("diagnose", {**self.env, key: "untrusted"})
         for change, code in [
                 (dict(GITHUB_SHA="x", COMMIT="x"), None),
+                (dict(CODESIGN_DRYRUN="yes"), "dryrun_option"),
                 (dict(APPLE_TEAM_ID=""), "team_format"),
                 (dict(DEVELOPER_ID_SHA1=""), "sha1_missing"),
                 (dict(DEVELOPER_ID_SHA1="a"*39), "sha1_format"),
@@ -239,15 +347,18 @@ class GateTests(unittest.TestCase):
                 self.assertTrue(all(c.args[0] == signing.SECURITY for c in self.tool.call_args_list))
 
     def test_private_tool_failure_and_cleanup(self):
+        original = self.search.copy()
         for operation, code in [("create-keychain", "keychain_create"),
                                 ("unlock-keychain", "keychain_unlock"),
                                 ("import", "p12_import_password_or_format"),
                                 ("set-key-partition-list", "key_partition_access"),
                                 ("delete-keychain", "keychain_delete")]:
+            self.search = original.copy()
             def fail(*args, **kwargs):
                 if args[1] == "create-keychain":
                     args[-1].touch()
-                if args[1] == operation or operation == "import" and args[1] == "delete-keychain":
+                cleanup = args[1] == "delete-keychain" or args[1:] == ("list-keychains", "-d", "user", "-s", *original)
+                if args[1] == operation or operation == "import" and cleanup:
                     raise signing.subprocess.CalledProcessError(1, args, stderr=b"private diagnostics")
                 return self.apple(*args, **kwargs)
             self.log.reset_mock()
@@ -256,7 +367,7 @@ class GateTests(unittest.TestCase):
                 signing.main("diagnose", self.env)
             expected = ["FAILED "+code]
             if operation == "import":
-                expected.append("FAILED keychain_delete")
+                expected += ["FAILED search_list_restore", "FAILED keychain_delete"]
             self.assertEqual([c.args for c in self.log.call_args_list], [(label,) for label in expected])
             self.assertNotIn("private", str(err.exception))
             self.assertEqual(self.tool.call_args.args[1], "delete-keychain")
@@ -366,7 +477,12 @@ class GateTests(unittest.TestCase):
         for forbidden in ("pull_request", "push:", "write", "macos-publication", "artifact",
                           "ASC_", "ENABLE_MACOS", "github.token", "release_gate"):
             self.assertNotIn(forbidden, text)
-        before, step = text.split("- name: Check Developer ID without signing")
+        before, step = text.split("- name: Check Developer ID")
+        self.assertIn("run-name: ${{ inputs.dry_run && 'Developer ID check with codesign --dryrun "
+                      "(uses private key)' || 'Developer ID check without codesign' }}", before.splitlines())
+        self.assertIn("dry_run:", before)
+        self.assertIn("type: boolean\n        default: false", before)
+        self.assertIn("CODESIGN_DRYRUN: ${{ inputs.dry_run }}", step)
         for guard in ("workflow_dispatch:", "environment: macos-signing", "contents: read",
                       "github.repository == 'kirich1409/Broker'", "github.ref == 'refs/heads/main'",
                       "github.ref_protected && github.sha == inputs.sha", "persist-credentials: false",

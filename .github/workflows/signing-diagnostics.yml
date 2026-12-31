@@ -1,4 +1,5 @@
 name: macOS signing diagnostics
+run-name: ${{ inputs.dry_run && 'Developer ID check with codesign --dryrun (uses private key)' || 'Developer ID check without codesign' }}
 
 on:
   workflow_dispatch:
@@ -7,6 +8,10 @@ on:
         description: Approved full commit SHA (protected main)
         type: string
         required: true
+      dry_run:
+        description: Use the private key for codesign --dryrun on a copy of /usr/bin/true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,8 +44,9 @@ jobs:
           test -z "$changes"
           remote=$(git ls-remote --exit-code https://github.com/kirich1409/Broker.git refs/heads/main)
           test "$remote" = "$COMMIT"$'\t'refs/heads/main
-      - name: Check Developer ID without signing
+      - name: Check Developer ID
         env:
+          CODESIGN_DRYRUN: ${{ inputs.dry_run }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           DEVELOPER_ID_SHA1: ${{ vars.DEVELOPER_ID_SHA1 }}
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}

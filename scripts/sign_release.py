@@ -79,6 +79,21 @@ def identities(chain, fingerprint, valid=False):
                 and not (valid and error)}
 
 
+def search_list():
+    raw = tool(SECURITY, "list-keychains", "-d", "user").decode()
+    paths = []
+    for line in raw.splitlines():
+        match = re.fullmatch(r'[ \t]*"(/[^"\\\x00-\x1f\x7f]+)"[ \t]*', line)
+        require(match, "ambiguous keychain list")
+        paths.append(match[1])
+    return paths
+
+
+def set_search_list(paths):
+    tool(SECURITY, "list-keychains", "-d", "user", "-s", *paths)
+    require(search_list() == paths, "keychain list changed")
+
+
 @contextmanager
 def identity(team, env):
     encoded = env.get("DEVELOPER_ID_P12_BASE64", "")
@@ -99,11 +114,17 @@ def identity(team, env):
         p12, chain = Path(tmp)/"certificate.p12", Path(tmp)/"build.keychain-db"
         p12.write_bytes(payload)
         unlock = secrets.token_hex(32)
+        # create-keychain itself can modify the user search list.
+        with stage("search_list_read"):
+            original = search_list()
         created = False
+        completed = False
         try:
             with stage("keychain_create"):
                 tool(SECURITY, "create-keychain", "-p", unlock, chain)
                 created = True
+            with stage("search_list_set"):
+                set_search_list([str(chain)] + [p for p in original if p != str(chain)])
             with stage("keychain_unlock"):
                 tool(SECURITY, "unlock-keychain", "-p", unlock, chain)
             with stage("p12_import_password_or_format"):
@@ -124,22 +145,71 @@ def identity(team, env):
                      "-s", "-k", unlock, chain)
             check(matches & identities(chain, fingerprint, valid=True), "identity_not_trusted")
             yield chain, fingerprint
+            completed = True
         finally:
-            failing = sys.exc_info()[0] is not None
+            cleanup_failed = False
+            try:
+                set_search_list(original)
+            except Exception:
+                print("FAILED search_list_restore", flush=True)
+                cleanup_failed = True
             if created or chain.exists():
                 try:
                     tool(SECURITY, "delete-keychain", chain)
                 except Exception:
                     print("FAILED keychain_delete", flush=True)
-                    if not failing:
-                        raise ValueError("cleanup failed") from None
+                    cleanup_failed = True
+            if cleanup_failed and completed:
+                raise ValueError("cleanup failed")
+
+
+def codesign_error(error):
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "codesign_timeout"
+    if isinstance(error, subprocess.CalledProcessError):
+        message = (error.stderr or b"").lower()
+        for code, patterns in (
+            ("codesign_chain", (b"build chain", b"certificate chain", b"not trusted",
+                                b"errsecnottrusted", b"cssmerr_tp_")),
+            ("codesign_identity", (b"no identity", b"identity not found", b"no matching identity",
+                                   b"specified item could not be found in the keychain",
+                                   b"ambiguous", b"errsecitemnotfound")),
+            ("codesign_access", (b"user interaction", b"errsecinteraction", b"errsecauthfailed",
+                                 b"authorization denied", b"permission denied", b"operation not permitted")),
+            ("codesign_timestamp", (b"timestamp", b"time stamp")),
+            ("codesign_internal", (b"errsecinternalcomponent",)),
+        ):
+            if any(pattern in message for pattern in patterns):
+                return code
+    return "codesign_other"
+
+
+def codesign(binary, chain, fingerprint, *, dry_run=False):
+    flags = ("--dryrun", "--timestamp=none") if dry_run else ("--timestamp",)
+    try:
+        tool(CODESIGN, "--force", "--keychain", chain, "--sign", fingerprint,
+             *flags, "--options", "runtime", "--identifier", IDENTIFIER, binary)
+    except Exception as error:
+        print("FAILED "+codesign_error(error), flush=True)
+        raise ValueError("codesign failed") from None
+
+
+def probe(chain, fingerprint):
+    print("Checking Developer ID key with codesign --dryrun", flush=True)
+    with tempfile.TemporaryDirectory(dir="/private/tmp") as tmp:
+        binary = Path(tmp)/"true"
+        with stage("dryrun_copy"):
+            original = Path("/usr/bin/true").read_bytes()
+            binary.write_bytes(original)
+            binary.chmod(0o700)
+        codesign(binary, chain, fingerprint, dry_run=True)
+        with stage("dryrun_changed"):
+            require(binary.read_bytes() == original, "dry run modified binary")
 
 
 def sign(binary, team, env):
     with identity(team, env) as (chain, fingerprint):
-        with stage("codesign"):
-            tool(CODESIGN, "--force", "--keychain", chain, "--sign", fingerprint,
-                 "--timestamp", "--options", "runtime", "--identifier", IDENTIFIER, binary)
+        codesign(binary, chain, fingerprint)
     with stage("signature_verification"):
         verify_signature(binary, team, online=False)
 
@@ -206,9 +276,12 @@ def main(action, env):
     check(re.fullmatch(TEAM, team), "team_format")
     if action == "diagnose":
         r.version(env["COMMIT"], None)
-        with identity(team, env):
-            pass
-        print("Developer ID checks passed", flush=True)
+        dry_run = env.get("CODESIGN_DRYRUN", "false")
+        check(dry_run in ("true", "false"), "dryrun_option")
+        with identity(team, env) as (chain, fingerprint):
+            if dry_run == "true":
+                probe(chain, fingerprint)
+        print("Developer ID dry run passed" if dry_run == "true" else "Developer ID checks passed", flush=True)
         return
     tag = r.version(env["COMMIT"], env["TAG"])
     temp = Path(env["RUNNER_TEMP"])
