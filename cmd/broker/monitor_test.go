@@ -159,3 +159,27 @@ func TestIncompatibleAndSlowClient(t *testing.T) {
 	}
 	release(t, c, g)
 }
+
+func TestDiskSettings(t *testing.T) {
+	dir := stateDir(t, twoSlots)
+	startServer(t, dir)
+	c := connect(t, dir)
+	var view coordinator.Settings
+	if err := c.Call("v1.settings", struct{}{}, &view); err != nil || view.Config.Admission.Threshold().BasisPoints != 500 {
+		t.Fatal(view.Config.Admission, err)
+	}
+	patch := map[string]any{"version": view.Config.Version, "preview": true, "disk-minimum": "12.5GB"}
+	for _, preview := range []bool{true, false} {
+		patch["preview"] = preview
+		if err := c.Call("v1.apply", patch, &view); err != nil || view.Config.Admission.Threshold().Bytes != 12_500_000_000 {
+			t.Fatal(view.Config.Admission, err)
+		}
+		saved, err := config.Read(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preview && saved.Admission.Threshold().BasisPoints != 500 || !preview && saved.Admission.Threshold().Bytes != 12_500_000_000 {
+			t.Fatal(saved.Admission)
+		}
+	}
+}

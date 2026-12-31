@@ -16,7 +16,7 @@ func TestDiskResume(t *testing.T) {
 	c, _ := guardProfile(t)
 	var free, calls atomic.Int64
 	c.mu.Lock()
-	c.space = disk.NewGuardWithProbe(func(string) (int64, error) { calls.Add(1); return free.Load(), nil })
+	c.space = disk.NewGuardWithProbe(func(string) (int64, int64, error) { calls.Add(1); return free.Load(), 1_000_000_000, nil })
 	c.mu.Unlock()
 	req := command(t, "/bin/sh", "-c", "echo run >> runs")
 	r, err := c.Submit(req)
@@ -27,7 +27,7 @@ func TestDiskResume(t *testing.T) {
 		t.Fatal(again, err)
 	}
 	j, err := c.Wait(t.Context(), r.ID, time.Millisecond)
-	if err != nil || j.Disk == nil || j.Disk.Volume != "state" || j.Queue.Used != 0 || j.Queue.Estimate.Reason != "disk_low" {
+	if err != nil || j.Disk == nil || j.Disk.Minimum != 50_000_000 || j.Disk.Volume != "state" || j.Queue.Used != 0 || j.Queue.Estimate.Reason != "disk_low" {
 		t.Fatal(j, err)
 	}
 	free.Store(j.Disk.Minimum)
@@ -64,7 +64,7 @@ func TestDiskConfirm(t *testing.T) {
 		t.Fatal(q, err)
 	}
 	cfg := c.profile
-	cfg.Admission.DiskMinimum = 1 << 60
+	cfg.Admission.DiskMinimum = &disk.Threshold{Bytes: 1 << 60}
 	c.Leases.Configure(cfg)
 	g, err := c.Leases.Confirm(q.ID)
 	if err != nil || g.State != "queued" || g.Disk == nil || g.LeaseID != "" || g.ConfirmBy != 0 {

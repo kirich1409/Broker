@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -117,15 +118,52 @@ func TestGuardSettings(t *testing.T) {
 
 func TestDiskMinimum(t *testing.T) {
 	c, err := Read(t.TempDir())
-	if err != nil || c.Admission.DiskMinimum != 64<<20 {
+	if err != nil || c.Admission.Threshold().BasisPoints != 500 {
 		t.Fatal(c.Admission, err)
 	}
-	c.Admission.DiskMinimum = 16 << 20
+	c.Admission.DiskMinimum = nil
+	n := int64(16 << 20)
+	c.Admission.DiskBytes = &n
 	if err = c.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	c.Admission.DiskMinimum--
+	n--
 	if c.Validate() == nil {
 		t.Fatal("minimum below SQLite reserve")
+	}
+}
+
+func TestDiskUnits(t *testing.T) {
+	const suffix = "\n[pools.compute]\ncapacity=1\n[workloads.build]\npool='compute'\n"
+	for _, setting := range []string{"disk-minimum={}", "disk-minimum='0%'", "disk-minimum='100%'", "disk-minimum='-1GB'", "disk-minimum='0.01GB'", "disk-minimum='1.444%'", "disk-minimum='9223372037GB'", "disk-minimum='5%'\ndisk-minimum-bytes=67108864", "disk-minimum=5", "disk-minimum-bytes=0"} {
+		if _, err := parse([]byte("[admission]\n"+setting+suffix), "test"); err == nil {
+			t.Errorf("accepted %s", setting)
+		}
+	}
+	for _, setting := range []string{"disk-minimum='5%'", "disk-minimum='2.75 GB'", "disk-minimum-bytes=67108864"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "broker.toml"), []byte("[admission]\n"+setting+suffix), 0600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Read(dir)
+		if err != nil {
+			t.Fatal(setting, err)
+		}
+		if _, err = Replace(dir, c); err != nil {
+			t.Fatal(err)
+		}
+		next, err := Read(dir)
+		if err != nil || next.Admission.Threshold() != c.Admission.Threshold() {
+			t.Fatal(setting, err, next.Admission)
+		}
+		var patch Patch
+		if err = json.Unmarshal([]byte(`{"disk-minimum":"12.5GB"}`), &patch); err != nil {
+			t.Fatal(err)
+		}
+		patch.Version = next.Version
+		updated, err := patch.Apply(next)
+		if err != nil || updated.Admission.DiskBytes != nil || updated.Admission.Threshold().Bytes != 12_500_000_000 {
+			t.Fatal(updated.Admission, err)
+		}
 	}
 }

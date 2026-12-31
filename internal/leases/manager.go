@@ -52,7 +52,7 @@ type catalog struct {
 type Manager struct {
 	dir                 string
 	space               *disk.Guard
-	minimum             int64
+	minimum             disk.Threshold
 	guard               *host.GuardView
 	mu                  sync.Mutex
 	repo                Repository
@@ -77,7 +77,7 @@ type Manager struct {
 func Open(dir string, cfg config.Profile, repo Repository, space *disk.Guard) (*Manager, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	cleanCtx, stopCleanup := context.WithCancel(context.Background())
-	m := &Manager{dir: dir, space: space, minimum: cfg.Admission.DiskMinimum, ctx: ctx, stop: stop, cleanCtx: cleanCtx, stopCleanup: stopCleanup, repo: repo, drivers: map[string]*catalog{}, leases: map[string]*live{},
+	m := &Manager{dir: dir, space: space, minimum: cfg.Admission.Threshold(), ctx: ctx, stop: stop, cleanCtx: cleanCtx, stopCleanup: stopCleanup, repo: repo, drivers: map[string]*catalog{}, leases: map[string]*live{},
 		limit: cfg.Admission.QueueLimit, ttl: config.Duration(cfg.Leases.TTL), offer: config.Duration(cfg.Leases.Offer), prepare: config.Duration(cfg.Leases.Prepare),
 		changed: make(chan struct{}), wake: make(chan struct{}, 1), events: make(chan struct{}, 1), idle: time.Minute}
 	for name, driver := range cfg.Providers {
@@ -738,7 +738,7 @@ func (m *Manager) Pending(stopIfEmpty bool) int {
 func (m *Manager) Configure(cfg config.Profile) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.minimum = cfg.Admission.DiskMinimum
+	m.minimum = cfg.Admission.Threshold()
 	m.limit = cfg.Admission.QueueLimit
 	m.ttl = config.Duration(cfg.Leases.TTL)
 	m.offer = config.Duration(cfg.Leases.Offer)

@@ -3,7 +3,7 @@
 [admission]
 policy = "concurrency"
 queue-limit = 64
-disk-minimum-bytes = 67108864
+disk-minimum = "5%"  # Or "10GB" for a fixed minimum.
 
 [pools.compute]
 capacity = 2

@@ -4,7 +4,6 @@ package disk
 
 import (
 	"errors"
-
 	"syscall"
 )
 
@@ -12,16 +11,16 @@ const Reserve int64 = 16 << 20
 
 var ErrSpace = errors.New("disk_reserve")
 
-func available(path string) (int64, error) {
+func measure(path string) (free, total int64, err error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return int64(st.Bavail) * int64(st.Bsize), nil
+	return int64(st.Bavail) * int64(st.Bsize), int64(st.Blocks) * int64(st.Bsize), nil
 }
 
 func Check(path string, needed int64) error {
-	n, err := available(path)
+	n, _, err := measure(path)
 	if err != nil {
 		return err
 	}
@@ -39,7 +38,7 @@ func (e *QueueReserveError) Unwrap() error { return ErrSpace }
 // CheckQueue is independent of the launch threshold. Only this failure
 // precedes the durable intent and requires retrying the original key.
 func CheckQueue(path string) error {
-	n, err := available(path)
+	n, _, err := measure(path)
 	if err != nil {
 		return err
 	}
