@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"time"
 
+	"resourcebroker/internal/disk"
 	"resourcebroker/internal/job"
 )
 
@@ -26,17 +27,18 @@ type TimelineFilter struct {
 }
 
 type LeaseSummary struct {
-	Task     string `json:"task-id,omitempty"`
-	Sequence int64  `json:"sequence"`
-	Acquire  string `json:"acquire-id"`
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
-	Accepted *int64 `json:"accepted-at-ms"`
-	Wait     *int64 `json:"wait-ms"`
-	Reserved *int64 `json:"reserved-ms"`
-	Lease    *int64 `json:"lease-ms"`
-	Cleanup  *int64 `json:"cleanup-ms"`
-	Events   int    `json:"events"`
+	Disk     *disk.Wait `json:"disk-wait,omitempty"`
+	Task     string     `json:"task-id,omitempty"`
+	Sequence int64      `json:"sequence"`
+	Acquire  string     `json:"acquire-id"`
+	State    string     `json:"state"`
+	Reason   string     `json:"reason,omitempty"`
+	Accepted *int64     `json:"accepted-at-ms"`
+	Wait     *int64     `json:"wait-ms"`
+	Reserved *int64     `json:"reserved-ms"`
+	Lease    *int64     `json:"lease-ms"`
+	Cleanup  *int64     `json:"cleanup-ms"`
+	Events   int        `json:"events"`
 }
 
 type LeasePage struct {
@@ -73,7 +75,7 @@ func leaseState(state string) string {
 
 func leaseReason(reason string) string {
 	switch reason {
-	case "", "memory_pressure", "swap_activity", "device_unavailable", "released", "cancelled", "offer_expired", "ttl_expired", "prepare_failed", "prepare_timeout",
+	case "", "disk_low", "disk_unavailable", "disk_recovering", "memory_pressure", "swap_activity", "device_unavailable", "released", "cancelled", "offer_expired", "ttl_expired", "prepare_failed", "prepare_timeout",
 		"storage_failure", "cleanup_unconfirmed", "broker_restart", "process_cleanup_pending", "reconciliation_failed", "provider_lost":
 		return reason
 	}

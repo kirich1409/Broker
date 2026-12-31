@@ -165,3 +165,31 @@ func TestOneSlotMCPQueue(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 }
+
+func TestDiskWaitClients(t *testing.T) {
+	dir := stateDir(t, "[admission]\ndisk-minimum-bytes=4503599627370496\n[pools.compute]\ncapacity=1\n[workloads.build]\npool='compute'\n")
+	startServer(t, dir)
+	c := connect(t, dir)
+	r := submit(t, c, command(t.TempDir(), "exit 42"))
+	agent := mcpClient(t, dir)
+	for _, method := range []string{"status", "wait"} {
+		var j job.Job
+		var params any = api.StatusParams{ID: r.ID}
+		if method == "wait" {
+			params = api.WaitParams{ID: r.ID, TimeoutMS: 50}
+		}
+		callTool(t, agent, method, params, &j)
+		if j.ID != r.ID || j.Disk == nil || j.Disk.Available == nil || j.Disk.Reason != "disk_low" || j.Disk.Minimum != 1<<52 || j.Started != nil {
+			t.Fatal(j)
+		}
+	}
+	out, err := exec.Command(os.Args[0], "status", r.ID, "--state-dir", dir).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "disk-wait volume=state available-bytes=") || strings.Contains(string(out), dir) {
+		t.Fatal(string(out), err)
+	}
+	var j job.Job
+	callTool(t, agent, "cancel", api.StatusParams{ID: r.ID}, &j)
+	if j.State != job.Cancelled {
+		t.Fatal(j)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+	"resourcebroker/internal/disk"
 )
 
 // Leave a minute for the confirm response and coordinator bookkeeping.
@@ -23,8 +24,9 @@ const MaxProviders = 32
 const filename = "broker.toml"
 
 type Admission struct {
-	Policy     string `toml:"policy" json:"policy"`
-	QueueLimit int    `toml:"queue-limit" json:"queue-limit"`
+	DiskMinimum int64  `toml:"disk-minimum-bytes" json:"disk-minimum-bytes"`
+	Policy      string `toml:"policy" json:"policy"`
+	QueueLimit  int    `toml:"queue-limit" json:"queue-limit"`
 }
 type Pool struct {
 	Capacity int `toml:"capacity" json:"capacity"`
@@ -97,7 +99,7 @@ type Profile struct {
 func defaults() Profile {
 	return Profile{
 		Telemetry: Telemetry{Memory: true},
-		Admission: Admission{Policy: "concurrency", QueueLimit: 64},
+		Admission: Admission{DiskMinimum: 64 << 20, Policy: "concurrency", QueueLimit: 64},
 		Timeouts:  Timeouts{MaxExecution: "60m"},
 		Artifacts: Artifacts{Retention: "24h", QuotaBytes: 10 << 30},
 		Logs:      Logs{Retention: "24h"},
@@ -158,6 +160,9 @@ func (c Profile) Validate() error {
 	}
 	if c.Admission.Policy != "concurrency" {
 		return errors.New("admission.policy: expected concurrency")
+	}
+	if c.Admission.DiskMinimum < disk.Reserve {
+		return errors.New("admission.disk-minimum-bytes: expected at least 16777216")
 	}
 	if c.Admission.QueueLimit < 1 || c.Admission.QueueLimit > 256 {
 		return errors.New("admission.queue-limit: expected 1..256")

@@ -10,6 +10,7 @@ import (
 
 	"resourcebroker/internal/artifacts"
 	"resourcebroker/internal/config"
+	"resourcebroker/internal/disk"
 	"resourcebroker/internal/executor"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/leases"
@@ -32,6 +33,9 @@ type Reply struct {
 }
 
 type ErrorData struct {
+	Volume       string `json:"volume,omitempty"`
+	Available    *int64 `json:"available-bytes,omitempty"`
+	Minimum      int64  `json:"minimum-bytes,omitempty"`
 	Reason       string `json:"reason"`
 	Retryable    bool   `json:"retryable"`
 	RetryAfterMS int    `json:"retry-after-ms,omitempty"`
@@ -66,6 +70,13 @@ func failure(err error) *RPCError {
 		return fault(-32602, "invalid_params", err.Error())
 	case errors.Is(err, artifacts.ErrSpace):
 		e := fault(-32013, "disk_reserve", "insufficient disk space for safe execution")
+		var reserve *disk.QueueReserveError
+		if errors.As(err, &reserve) {
+			e.Message = "cannot safely queue request, retry with the same request-id"
+			e.Data.Volume = "state"
+			e.Data.Available = &reserve.Available
+			e.Data.Minimum = disk.Reserve
+		}
 		e.Data.Retryable = true
 		e.Data.RetryAfterMS = 5000
 		return e

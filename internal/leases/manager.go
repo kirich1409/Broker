@@ -7,18 +7,21 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"path/filepath"
 	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"resourcebroker/internal/config"
+	"resourcebroker/internal/disk"
 	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/providers"
 )
 
 type live struct {
+	diskWait *disk.Wait
 	Record
 	deadline time.Time
 	pins     map[string]context.CancelCauseFunc
@@ -47,6 +50,9 @@ type catalog struct {
 }
 
 type Manager struct {
+	dir                 string
+	space               *disk.Guard
+	minimum             int64
 	guard               *host.GuardView
 	mu                  sync.Mutex
 	repo                Repository
@@ -68,10 +74,10 @@ type Manager struct {
 	idle      time.Duration
 }
 
-func Open(dir string, cfg config.Profile, repo Repository) (*Manager, error) {
+func Open(dir string, cfg config.Profile, repo Repository, space *disk.Guard) (*Manager, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	cleanCtx, stopCleanup := context.WithCancel(context.Background())
-	m := &Manager{ctx: ctx, stop: stop, cleanCtx: cleanCtx, stopCleanup: stopCleanup, repo: repo, drivers: map[string]*catalog{}, leases: map[string]*live{},
+	m := &Manager{dir: dir, space: space, minimum: cfg.Admission.DiskMinimum, ctx: ctx, stop: stop, cleanCtx: cleanCtx, stopCleanup: stopCleanup, repo: repo, drivers: map[string]*catalog{}, leases: map[string]*live{},
 		limit: cfg.Admission.QueueLimit, ttl: config.Duration(cfg.Leases.TTL), offer: config.Duration(cfg.Leases.Offer), prepare: config.Duration(cfg.Leases.Prepare),
 		changed: make(chan struct{}), wake: make(chan struct{}, 1), events: make(chan struct{}, 1), idle: time.Minute}
 	for name, driver := range cfg.Providers {
@@ -305,7 +311,13 @@ func (m *Manager) SetGuard(v *host.GuardView) {
 	}
 }
 
-func (m *Manager) status(s Status) Status { s.Guard = m.guard; return s }
+func (m *Manager) status(s Status) Status {
+	s.Guard = m.guard
+	if q := m.leases[s.ID]; q != nil && s.State == "queued" {
+		s.Disk = q.diskWait
+	}
+	return s
+}
 
 type ProviderHealth struct {
 	Unknown     int `json:"unknown"`
@@ -348,7 +360,7 @@ func (m *Manager) Snapshot(discover bool) Snapshot {
 	s := Snapshot{Resources: items, Requests: []Status{}}
 	for _, id := range m.order {
 		if q := m.leases[id]; q != nil {
-			s.Requests = append(s.Requests, q.Status)
+			s.Requests = append(s.Requests, m.status(q.Status))
 		}
 	}
 	return s
@@ -392,6 +404,9 @@ func (m *Manager) Acquire(r Request) (Status, error) {
 	if queued >= m.limit {
 		return Status{}, job.ErrQueueFull
 	}
+	if err := disk.CheckQueue(m.dir); err != nil {
+		return Status{}, err
+	}
 	q := &live{Record: Record{Request: r, Digest: digest, TTL: m.ttl, Status: Status{ID: job.ID("acq"), TaskID: r.TaskID, Accepted: time.Now().UnixMilli(), State: "queued", Reason: "device_unavailable"}}}
 	if err = m.repo.SaveLease(q.Record); err != nil {
 		return Status{}, err
@@ -401,6 +416,26 @@ func (m *Manager) Acquire(r Request) (Status, error) {
 	m.schedule()
 	m.notify()
 	return m.status(q.Status), nil
+}
+
+func (m *Manager) checkSpace(held []Assignment) (*disk.Wait, string) {
+	if m.space == nil {
+		return nil, ""
+	}
+	targets := []disk.Target{{Role: "state", Path: m.dir}}
+	providers := []string{""}
+	for _, a := range held {
+		if m.needsStart(a) && !slices.Contains(providers, a.Provider) {
+			targets = append(targets, disk.Target{Role: "provider", Path: filepath.Join(m.dir, "providers", a.Provider)})
+			providers = append(providers, a.Provider)
+		}
+	}
+	if len(targets) > 1 {
+		if w := m.space.Check(m.minimum, targets...); w != nil {
+			return w, providers[w.TargetIndex]
+		}
+	}
+	return nil, ""
 }
 
 func (m *Manager) schedule() {
@@ -413,22 +448,29 @@ func (m *Manager) schedule() {
 			continue
 		}
 		candidates, _ := m.inventory()
-		// inventory orders free candidates first. During a pause try
-		// the entire request against only this prefix, even when a
-		// different matching could use a cold slot.
-		ready := candidates
-		block := m.guard.Blocker()
-		if block != "" {
-			if n := slices.IndexFunc(ready, func(c candidate) bool { return c.resource.State == "cold" }); n >= 0 {
-				ready = ready[:n]
-			}
-		}
-		held := match(q.Request.Needs, ready)
-		if len(held) == 0 {
-			reason := "device_unavailable"
-			if len(ready) < len(candidates) && len(match(q.Request.Needs, candidates)) != 0 {
+		// Prefer an entirely ready matching. A blocked cold provider
+		// must not prevent a complete match on another volume.
+		q.diskWait = nil
+		reason := "device_unavailable"
+		held := match(q.Request.Needs, candidates)
+		for len(held) > 0 && slices.ContainsFunc(held, m.needsStart) {
+			if block := m.guard.Blocker(); block != "" {
 				reason = block
+				candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return c.resource.State == "cold" })
+			} else {
+				wait, provider := m.checkSpace(held)
+				if wait == nil {
+					break
+				}
+				q.diskWait = wait
+				reason = wait.Reason
+				candidates = slices.DeleteFunc(candidates, func(c candidate) bool {
+					return c.resource.State == "cold" && (provider == "" || c.Provider == provider)
+				})
 			}
+			held = match(q.Request.Needs, candidates)
+		}
+		if len(held) == 0 {
 			if q.Reason != reason {
 				next := q.Record
 				next.Reason = reason
@@ -443,6 +485,7 @@ func (m *Manager) schedule() {
 		}
 		next := q.Record
 		until := time.Now().Add(m.offer)
+		q.diskWait = nil
 		next.Held = held
 		next.State = "offered"
 		next.Reason = ""
@@ -695,6 +738,7 @@ func (m *Manager) Pending(stopIfEmpty bool) int {
 func (m *Manager) Configure(cfg config.Profile) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.minimum = cfg.Admission.DiskMinimum
 	m.limit = cfg.Admission.QueueLimit
 	m.ttl = config.Duration(cfg.Leases.TTL)
 	m.offer = config.Duration(cfg.Leases.Offer)

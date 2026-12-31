@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"resourcebroker/internal/disk"
 	"resourcebroker/internal/host"
 	"resourcebroker/internal/job"
 	"resourcebroker/internal/memorybudget"
@@ -61,6 +62,7 @@ func (r *Request) normalize() ([]byte, error) {
 }
 
 type Status struct {
+	Disk      *disk.Wait      `json:"disk-wait,omitempty"`
 	Guard     *host.GuardView `json:"pressure-guard,omitempty"`
 	ID        string          `json:"acquire-id"`
 	TaskID    string          `json:"task-id,omitempty"`
