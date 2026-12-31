@@ -24,10 +24,19 @@ const MaxProviders = 32
 const filename = "broker.toml"
 
 type Admission struct {
-	DiskMinimum int64  `toml:"disk-minimum-bytes" json:"disk-minimum-bytes"`
-	Policy      string `toml:"policy" json:"policy"`
-	QueueLimit  int    `toml:"queue-limit" json:"queue-limit"`
+	DiskMinimum *disk.Threshold `toml:"disk-minimum,omitempty" json:"disk-minimum,omitempty"`
+	DiskBytes   *int64          `toml:"disk-minimum-bytes,omitempty" json:"disk-minimum-bytes,omitempty"`
+	Policy      string          `toml:"policy" json:"policy"`
+	QueueLimit  int             `toml:"queue-limit" json:"queue-limit"`
 }
+
+func (a Admission) Threshold() disk.Threshold {
+	if a.DiskBytes != nil {
+		return disk.Threshold{Bytes: *a.DiskBytes}
+	}
+	return *a.DiskMinimum
+}
+
 type Pool struct {
 	Capacity int `toml:"capacity" json:"capacity"`
 }
@@ -99,7 +108,7 @@ type Profile struct {
 func defaults() Profile {
 	return Profile{
 		Telemetry: Telemetry{Memory: true},
-		Admission: Admission{DiskMinimum: 64 << 20, Policy: "concurrency", QueueLimit: 64},
+		Admission: Admission{Policy: "concurrency", QueueLimit: 64},
 		Timeouts:  Timeouts{MaxExecution: "60m"},
 		Artifacts: Artifacts{Retention: "24h", QuotaBytes: 10 << 30},
 		Logs:      Logs{Retention: "24h"},
@@ -143,6 +152,9 @@ func parse(data []byte, version string) (Profile, error) {
 	if c.Timeouts.Execution == "" {
 		c.Timeouts.Execution = c.Timeouts.MaxExecution
 	}
+	if c.Admission.DiskMinimum == nil && c.Admission.DiskBytes == nil {
+		c.Admission.DiskMinimum = &disk.Threshold{BasisPoints: 500}
+	}
 	c.Version = version
 	return c, c.Validate()
 }
@@ -161,7 +173,13 @@ func (c Profile) Validate() error {
 	if c.Admission.Policy != "concurrency" {
 		return errors.New("admission.policy: expected concurrency")
 	}
-	if c.Admission.DiskMinimum < disk.Reserve {
+	if (c.Admission.DiskMinimum == nil) == (c.Admission.DiskBytes == nil) {
+		return errors.New("admission: specify either disk-minimum or disk-minimum-bytes")
+	}
+	if t := c.Admission.DiskMinimum; t != nil && !t.Valid() {
+		return errors.New("admission.disk-minimum: expected a percentage or GB")
+	}
+	if c.Admission.DiskBytes != nil && *c.Admission.DiskBytes < disk.Reserve {
 		return errors.New("admission.disk-minimum-bytes: expected at least 16777216")
 	}
 	if c.Admission.QueueLimit < 1 || c.Admission.QueueLimit > 256 {

@@ -364,7 +364,14 @@ Use the installed CLI to keep provider paths stable.`)
 			if w.Available != nil {
 				available = fmt.Sprint(*w.Available)
 			}
-			fmt.Printf("disk-wait volume=%s available-bytes=%s minimum-bytes=%d good-samples=%d/%d interval-ms=%d\n", w.Volume, available, w.Minimum, w.Good, w.Required, w.IntervalMS)
+			fmt.Printf("disk-wait volume=%s available-bytes=%s", w.Volume, available)
+			if w.Percent > 0 {
+				fmt.Printf(" minimum-percent=%g", w.Percent)
+			}
+			if w.Minimum > 0 {
+				fmt.Printf(" minimum-bytes=%d", w.Minimum)
+			}
+			fmt.Printf(" good-samples=%d/%d interval-ms=%d\n", w.Good, w.Required, w.IntervalMS)
 		}
 		if g := j.Guard; g != nil {
 			fmt.Printf("pressure-guard state=%s degraded=%t", g.State, g.Degraded)

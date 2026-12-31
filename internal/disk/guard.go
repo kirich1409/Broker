@@ -13,40 +13,42 @@ type Target struct{ Role, Path string }
 
 // Wait is an immutable public snapshot. Never include a path or OS error.
 type Wait struct {
-	TargetIndex int    `json:"-"`
-	Reason      string `json:"reason"`
-	Volume      string `json:"volume"`
-	Available   *int64 `json:"available-bytes,omitempty"`
-	Minimum     int64  `json:"minimum-bytes"`
-	IntervalMS  int64  `json:"interval-ms"`
-	Required    int    `json:"required-samples"`
-	Good        int    `json:"good-samples"`
+	TargetIndex int     `json:"-"`
+	Reason      string  `json:"reason"`
+	Volume      string  `json:"volume"`
+	Available   *int64  `json:"available-bytes,omitempty"`
+	Minimum     int64   `json:"minimum-bytes,omitempty"`
+	Percent     float64 `json:"minimum-percent,omitempty"`
+	IntervalMS  int64   `json:"interval-ms"`
+	Required    int     `json:"required-samples"`
+	Good        int     `json:"good-samples"`
 }
 
 type pause struct {
-	at   time.Time
-	view Wait
+	threshold Threshold
+	at        time.Time
+	view      Wait
 }
 
 // Guard shares negative samples between the two queues. A successful
 // admission always requires a fresh measurement, even in the same pass.
 type Guard struct {
-	mu        sync.Mutex
-	blocked   map[int32]pause
-	unknown   map[string]time.Time
-	now       func() time.Time
-	device    func(string) (int32, error)
-	available func(string) (int64, error)
+	mu      sync.Mutex
+	blocked map[int32]pause
+	unknown map[string]time.Time
+	now     func() time.Time
+	device  func(string) (int32, error)
+	measure func(string) (int64, int64, error)
 }
 
 func NewGuard() *Guard {
-	return NewGuardWithProbe(available)
+	return NewGuardWithProbe(measure)
 }
 
-func NewGuardWithProbe(probe func(string) (int64, error)) *Guard {
+func NewGuardWithProbe(probe func(string) (int64, int64, error)) *Guard {
 	return &Guard{
 		unknown: make(map[string]time.Time), blocked: make(map[int32]pause),
-		now: time.Now, available: probe, device: deviceID,
+		now: time.Now, measure: probe, device: deviceID,
 	}
 }
 
@@ -58,7 +60,7 @@ func deviceID(path string) (int32, error) {
 	return info.Sys().(*syscall.Stat_t).Dev, nil
 }
 
-func (g *Guard) Check(minimum int64, targets ...Target) *Wait {
+func (g *Guard) Check(limit Threshold, targets ...Target) *Wait {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	now := g.now()
@@ -83,7 +85,7 @@ func (g *Guard) Check(minimum int64, targets ...Target) *Wait {
 	seen := make(map[int32]bool)
 	recovering := make(map[int32][]string)
 	view := func(i int, reason string) *Wait {
-		return &Wait{TargetIndex: i, Volume: targets[i].Role, Minimum: minimum,
+		return &Wait{TargetIndex: i, Volume: targets[i].Role, Minimum: limit.Bytes, Percent: float64(limit.BasisPoints) / 100,
 			IntervalMS: Interval.Milliseconds(), Required: 2, Reason: reason}
 	}
 	for i, t := range targets {
@@ -96,7 +98,7 @@ func (g *Guard) Check(minimum int64, targets ...Target) *Wait {
 			g.unknown[t.Path] = now
 			return view(i, "disk_unavailable")
 		}
-		if p, ok := g.blocked[dev]; ok && p.view.Minimum == minimum && now.Sub(p.at) < Interval {
+		if p, ok := g.blocked[dev]; ok && p.threshold == limit && now.Sub(p.at) < Interval {
 			v := p.view
 			v.Volume = t.Role
 			v.TargetIndex = i
@@ -114,13 +116,14 @@ func (g *Guard) Check(minimum int64, targets ...Target) *Wait {
 		dev, i := vol.device, vol.index
 		p, paused := g.blocked[dev]
 		v := view(i, "disk_unavailable")
-		n, err := g.available(targets[i].Path)
-		if err == nil {
+		n, total, err := g.measure(targets[i].Path)
+		if err == nil && (limit.BasisPoints == 0 || total > 0) {
+			v.Minimum = limit.minimum(total)
 			v.Available = &n
 			switch {
-			case n < minimum:
+			case n < v.Minimum:
 				v.Reason = "disk_low"
-			case len(recovering[dev]) > 0 || (paused && p.view.Minimum == minimum && p.view.Good == 0):
+			case len(recovering[dev]) > 0 || (paused && p.threshold == limit && p.view.Good == 0):
 				v.Reason = "disk_recovering"
 				v.Good = 1
 			default:
@@ -131,7 +134,7 @@ func (g *Guard) Check(minimum int64, targets ...Target) *Wait {
 		for _, path := range recovering[dev] {
 			delete(g.unknown, path)
 		}
-		g.blocked[dev] = pause{g.now(), *v}
+		g.blocked[dev] = pause{limit, g.now(), *v}
 		return v
 	}
 	return nil

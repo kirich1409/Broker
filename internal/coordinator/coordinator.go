@@ -427,7 +427,7 @@ func (c *Coordinator) scheduleLocked() error {
 			if len(req.Artifacts) > 0 {
 				targets = append(targets, disk.Target{Role: "artifacts", Path: filepath.Join(c.dir, "artifacts")})
 			}
-			p.diskWait = c.space.Check(c.profile.Admission.DiskMinimum, targets...)
+			p.diskWait = c.space.Check(c.profile.Admission.Threshold(), targets...)
 			if p.diskWait != nil {
 				reason = p.diskWait.Reason
 				select {

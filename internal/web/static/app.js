@@ -78,7 +78,9 @@ function diskWait(item) {
   const d=item['disk-wait']
   if(!d)return ''
   const role={workspace:'Рабочий каталог',state:'Состояние брокера',artifacts:'Артефакты',provider:'Данные провайдера'}
-  return `<small>${esc(role[d.volume])} · свободно ${esc(size(d['available-bytes']))}, минимум ${esc(size(d['minimum-bytes']))}. Замеры подряд не ниже минимума — ${esc(d['good-samples'])} из ${esc(d['required-samples'])}, интервал от ${esc(elapsed(d['interval-ms']))}.</small>`
+  const percent=d['minimum-percent']
+  const minimum=percent==null?size(d['minimum-bytes']):percent+'%'+(d['minimum-bytes']?' ('+size(d['minimum-bytes'])+')':'')
+  return `<small>${esc(role[d.volume])} · свободно ${esc(size(d['available-bytes']))}, минимум ${esc(minimum)}. Замеры подряд не ниже минимума — ${esc(d['good-samples'])} из ${esc(d['required-samples'])}, интервал от ${esc(elapsed(d['interval-ms']))}.</small>`
 }
 function badge(state) {
   const tone = ['succeeded','free','granted','released'].includes(state) ? 'good' :
@@ -677,6 +679,15 @@ async function settings() {
     field('Максимум','max-execution',c.timeouts['max-execution']),'Отсчёт начинается с запуска. Для длительности используйте 30s, 5m или 1h.')
   const leases=group('Аренды',field('Срок действия','ttl',c.leases.ttl)+field('На подтверждение','offer',c.leases.offer)+
     field('На подготовку','prepare',c.leases.prepare),'Для прямой работы с устройством агент продлевает аренду через renew.')
+  const threshold=c.admission['disk-minimum']
+  const disk=group('Свободное место',
+    `<label>Минимум<input type="number" required name="disk-value" step="0.01" value="${threshold?parseFloat(threshold):''}"></label>
+     <label>Единица<select name="disk-unit">
+       ${threshold?'':'<option value="">Оставить '+esc(size(c.admission['disk-minimum-bytes']))+'</option>'}
+       <option value="%" ${threshold?.endsWith('%')?'selected':''}>% от ёмкости тома</option>
+       <option value="GB" ${threshold?.endsWith('GB')?'selected':''}>ГБ</option>
+     </select></label>`,
+    'По умолчанию 5% каждого тома. При меньшем остатке новые запуски подождут. 1 ГБ = 1 000 000 000 байт.')
   const storage=group('Хранение',field('Логи','log-retention',c.logs.retention)+
     field('Артефакты','retention',c.artifacts.retention)+field('Квота в байтах','quota-bytes',c.artifacts['quota-bytes'],'number'),
     'Логи хранятся с завершения задачи, артефакты — с публикации. У готовых комплектов дата удаления сохранится.')
@@ -687,13 +698,21 @@ async function settings() {
       <div class="form-grid"><div class="stack">
         ${editGroup('Вычислительные пулы','pools',c)}
         ${editGroup('Классы нагрузки','workloads',c)}
-        ${timeouts}</div><div class="stack">${leases}${storage}
+        ${timeouts}</div><div class="stack">${leases}${disk}${storage}
         ${card('Правила допуска',`<div class="card-body stack">${list([
           ['Политика','По числу слотов'],['Очередь','BestEffortFIFO'],['Лимит очереди',c.admission['queue-limit']+' '+noun(c.admission['queue-limit'],'заявка','заявки','заявок')]
         ])}<p class="muted">Команды провайдеров и лимит очереди меняются в <code>broker.toml</code>.</p></div>`)}
       </div></div>
       <div class="form-actions"><p class="muted">Текущие задачи продолжают работу. Изменения затронут следующие допуски и новые запросы.</p>
         <button type="button" id="undo">Сбросить</button><button type="submit" class="primary">Проверить изменения</button></div></form>`
+    const unit=$('[name="disk-unit"]'),value=$('[name="disk-value"]')
+    function updateThreshold(){
+      value.disabled=!unit.value
+      value.min=unit.value==='%'?'0.01':'0.02'
+      value.max=unit.value==='%'?'99.99':'9223372036.85'
+    }
+    unit.onchange=updateThreshold
+    updateThreshold()
     $('#undo').onclick=refresh
     $('#settings-form').onsubmit=event=>{event.preventDefault();preview().catch(e=>{error(e.message);window.scrollTo(0,0)})}
     $('#pools').addEventListener('change',updatePools)
@@ -722,8 +741,16 @@ async function preview() {
     logs:{retention:f['log-retention']},artifacts:{retention:f.retention,'quota-bytes':Number(f['quota-bytes'])},
     leases:{ttl:f.ttl,offer:f.offer,prepare:f.prepare}
   }
+  if(f['disk-unit']){
+    const limit=Number(f['disk-value'])+f['disk-unit']
+    if(limit!==config.admission['disk-minimum'])patch['disk-minimum']=limit
+  }
   const v=await api('settings',{...patch,preview:true})
   const changes=[]
+  if(patch['disk-minimum']){
+    const previous=config.admission['disk-minimum']??size(config.admission['disk-minimum-bytes'])
+    changes.push(['Свободное место',esc(previous)+' → '+esc(patch['disk-minimum'])])
+  }
   for(const [section,label,key] of [['pools','Пул','capacity'],['workloads','Класс','pool'],
       ['timeouts','Команды'],['logs','Логи'],['artifacts','Артефакты'],['leases','Аренды']]){
     const before=config[section],after=patch[section]

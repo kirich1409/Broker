@@ -11,12 +11,12 @@ func TestVolumes(t *testing.T) {
 	calls := 0
 	var free int64 = 64 << 20
 	var fault error
-	g := NewGuardWithProbe(func(path string) (int64, error) {
+	g := NewGuardWithProbe(func(path string) (int64, int64, error) {
 		calls++
 		if path == "state" {
-			return 64 << 20, nil
+			return 64 << 20, 0, nil
 		}
-		return free, fault
+		return free, 0, fault
 	})
 	g.now = func() time.Time { return now }
 	g.device = func(path string) (int32, error) {
@@ -27,17 +27,17 @@ func TestVolumes(t *testing.T) {
 	}
 	state := Target{"state", "state"}
 	targets := []Target{state, {"artifacts", "store"}, {"workspace", "work"}}
-	if w := g.Check(64<<20, targets...); w != nil || calls != 2 {
+	if w := g.Check(Threshold{Bytes: 64 << 20}, targets...); w != nil || calls != 2 {
 		t.Fatal(w, calls)
 	}
 	free = 63 << 20
 	for range 100 {
-		w := g.Check(64<<20, targets...)
+		w := g.Check(Threshold{Bytes: 64 << 20}, targets...)
 		if w == nil || w.Volume != "workspace" || w.Reason != "disk_low" || *w.Available != 63<<20 {
 			t.Fatal(w)
 		}
 	}
-	if calls != 4 || g.Check(64<<20, state) != nil {
+	if calls != 4 || g.Check(Threshold{Bytes: 64 << 20}, state) != nil {
 		t.Fatal(calls)
 	}
 	for i, reason := range []string{"disk_unavailable", "disk_recovering", "disk_low", "disk_recovering", ""} {
@@ -50,7 +50,7 @@ func TestVolumes(t *testing.T) {
 		if i == 2 {
 			free = 63 << 20
 		}
-		w := g.Check(64<<20, targets...)
+		w := g.Check(Threshold{Bytes: 64 << 20}, targets...)
 		if reason == "" {
 			if w != nil {
 				t.Fatal(w)
@@ -85,7 +85,7 @@ func TestUnknownAliasAndExternalWrite(t *testing.T) {
 	now := time.Now()
 	free := int64(100)
 	calls := 0
-	g := NewGuardWithProbe(func(string) (int64, error) { calls++; return free, nil })
+	g := NewGuardWithProbe(func(string) (int64, int64, error) { calls++; return free, 0, nil })
 	g.now = func() time.Time { return now }
 	broken := true
 	g.device = func(path string) (int32, error) {
@@ -95,20 +95,63 @@ func TestUnknownAliasAndExternalWrite(t *testing.T) {
 		return 1, nil
 	}
 	targets := []Target{{"state", "first"}, {"workspace", "second"}}
-	if w := g.Check(64, targets...); w == nil || w.Reason != "disk_unavailable" || w.Available != nil {
+	if w := g.Check(Threshold{Bytes: 64}, targets...); w == nil || w.Reason != "disk_unavailable" || w.Available != nil {
 		t.Fatal(w)
 	}
 	broken = false
 	now = now.Add(Interval)
-	if w := g.Check(64, targets...); w == nil || w.Good != 1 || *w.Available != 100 {
+	if w := g.Check(Threshold{Bytes: 64}, targets...); w == nil || w.Good != 1 || *w.Available != 100 {
 		t.Fatal(w)
 	}
 	now = now.Add(Interval)
-	if w := g.Check(64, targets...); w != nil || calls != 2 {
+	if w := g.Check(Threshold{Bytes: 64}, targets...); w != nil || calls != 2 {
 		t.Fatal(w, calls)
 	}
 	free = 0
-	if w := g.Check(64, targets...); w == nil || w.Reason != "disk_low" || calls != 3 {
+	if w := g.Check(Threshold{Bytes: 64}, targets...); w == nil || w.Reason != "disk_low" || calls != 3 {
 		t.Fatal(w, calls)
+	}
+}
+
+func TestPercentageByVolume(t *testing.T) {
+	now := time.Now()
+	total := int64(2_000_000_000)
+	g := NewGuardWithProbe(func(path string) (int64, int64, error) {
+		if path == "state" {
+			return 50_000_000, 1_000_000_000, nil
+		}
+		return 50_000_000, total, nil
+	})
+	g.now = func() time.Time { return now }
+	g.device = func(path string) (int32, error) {
+		if path == "state" {
+			return 1, nil
+		}
+		return 2, nil
+	}
+	targets := []Target{{"state", "state"}, {"workspace", "work"}}
+	limit := Threshold{BasisPoints: 500}
+	w := g.Check(limit, targets...)
+	if w == nil || w.Volume != "workspace" || w.Minimum != 100_000_000 || w.Percent != 5 {
+		t.Fatal(w)
+	}
+	total = 1_000_000_000
+	now = now.Add(Interval)
+	if w = g.Check(limit, targets...); w == nil || w.Good != 1 || w.Minimum != 50_000_000 {
+		t.Fatal(w)
+	}
+	now = now.Add(Interval)
+	if w = g.Check(limit, targets...); w != nil {
+		t.Fatal(w)
+	}
+	total = 0
+	if w = g.Check(limit, targets...); w == nil || w.Reason != "disk_unavailable" || w.Minimum != 0 {
+		t.Fatal(w)
+	}
+	if w = g.Check(Threshold{Bytes: 40_000_000}, targets...); w != nil {
+		t.Fatal(w)
+	}
+	if limit.minimum(1_000_000_001) != 50_000_001 || limit.minimum(10) != Reserve || limit.minimum(1<<63-1) != 461168601842738791 {
+		t.Fatal("percentage rounding")
 	}
 }
